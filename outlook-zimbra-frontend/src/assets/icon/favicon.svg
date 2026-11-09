@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="bgGrad" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1E3A8A"/>
+      <stop offset="55%" stop-color="#2563EB"/>
+      <stop offset="100%" stop-color="#0284C7"/>
+    </linearGradient>
+    <linearGradient id="checkGrad" x1="22" y1="40" x2="46" y2="20" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#34D399"/>
+      <stop offset="100%" stop-color="#22D3EE"/>
+    </linearGradient>
+    <filter id="softGlow" x="-10%" y="-10%" width="120%" height="120%">
+      <feDropShadow dx="0" dy="2" stdDeviation="1.5" flood-color="#0F172A" flood-opacity="0.35"/>
+    </filter>
+  </defs>
+
+  <!-- Rounded Squircle Background (Transparent outside) -->
+  <rect x="2" y="2" width="60" height="60" rx="15" fill="url(#bgGrad)"/>
+  <rect x="2.75" y="2.75" width="58.5" height="58.5" rx="14.25" stroke="#93C5FD" stroke-opacity="0.4" stroke-width="1.5"/>
+
+  <!-- Bold Helpdesk Headset Arc -->
+  <path d="M13 33C13 21.954 21.507 13 32 13C42.493 13 51 21.954 51 33" stroke="#FFFFFF" stroke-width="4.5" stroke-linecap="round"/>
+  <!-- Top Headband Cushion -->
+  <path d="M24 14.2C26.5 13.3 29.2 12.8 32 12.8C34.8 12.8 37.5 13.3 40 14.2" stroke="#38BDF8" stroke-width="6" stroke-linecap="round"/>
+
+  <!-- Left & Right Ear Cups -->
+  <rect x="9" y="29" width="7.5" height="14" rx="3.75" fill="#FFFFFF" filter="url(#softGlow)"/>
+  <rect x="13" y="30.5" width="3.5" height="11" rx="1.75" fill="#38BDF8"/>
+
+  <rect x="47.5" y="29" width="7.5" height="14" rx="3.75" fill="#FFFFFF" filter="url(#softGlow)"/>
+  <rect x="47.5" y="30.5" width="3.5" height="11" rx="1.75" fill="#38BDF8"/>
+
+  <!-- Microphone Boom + Capsule -->
+  <path d="M13 42C14.8 48.8 21.2 53 29.5 53" stroke="#E0F2FE" stroke-width="3.5" stroke-linecap="round"/>
+  <rect x="26" y="49.5" width="10" height="6.5" rx="3.25" fill="#38BDF8" stroke="#FFFFFF" stroke-width="1.5"/>
+
+  <!-- Center Calendar Card (Clean & High Contrast) -->
+  <g filter="url(#softGlow)">
+    <rect x="20" y="22" width="24" height="22" rx="4.5" fill="#FFFFFF"/>
+    <!-- Calendar Header Bar -->
+    <path d="M20 26.5C20 24.015 22.015 22 24.5 22H39.5C41.985 22 44 24.015 44 26.5V28.5H20V26.5Z" fill="#0284C7"/>
+    <!-- Calendar Rings -->
+    <rect x="25.5" y="19.5" width="3" height="5.5" rx="1.5" fill="#E0F2FE"/>
+    <rect x="35.5" y="19.5" width="3" height="5.5" rx="1.5" fill="#E0F2FE"/>
+  </g>
+
+  <!-- Bold Checkmark inside Calendar (Visible even at 16x16px) -->
+  <path d="M25.5 35.5L30 40L40.5 29" stroke="#059669" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M25.5 35L30 39.5L40.5 28.5" stroke="url(#checkGrad)" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

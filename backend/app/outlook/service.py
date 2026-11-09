@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import html
 import io
+import json
 import os
 import re
+import shutil
 import tempfile
 import uuid
 import zipfile
@@ -51,6 +53,17 @@ _IGNORED_FOLDER_NAMES = frozenset(
 
 # Cached SMTP address on the message header itself (no network call to Active Directory!)
 _PR_SENDER_SMTP_ADDRESS = "http://schemas.microsoft.com/mapi/proptag/0x5D01001E"
+_REPLY_PREFIX_RE = re.compile(
+    r"^(?:\s*(?:re|rv|fw|fwd|res|enc|tr|aw|wg)\s*(?:\[\d+\])?\s*:\s*)+",
+    re.IGNORECASE,
+)
+
+
+def _extract_conversation_topic(subject: str, raw_topic: str = "") -> str:
+    """Return clean conversation topic without RE:/RV:/FW: prefixes."""
+    base = (raw_topic or subject or "").strip()
+    cleaned = _REPLY_PREFIX_RE.sub("", base).strip()
+    return cleaned or base or "(Sin asunto)"
 
 
 class OutlookGraphError(RuntimeError):
@@ -69,6 +82,57 @@ class OutlookGraphService:
         self.planned_events: dict[str, dict[str, Any]] = {}
         self.planned_by_message: dict[str, dict[str, Any]] = {}
         self.sent_batches: list[dict[str, Any]] = []
+        self._load_persisted_state()
+
+    @staticmethod
+    def _state_file_path() -> str:
+        base_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+        data_dir = os.path.join(base_dir, "data")
+        os.makedirs(data_dir, exist_ok=True)
+        return os.path.join(data_dir, "planning_state.json")
+
+    def _load_persisted_state(self) -> None:
+        if self.admin_email == "admin@example.com":
+            return
+        path = self._state_file_path()
+        if not os.path.isfile(path):
+            return
+        try:
+            with open(path, "r", encoding="utf-8") as fh:
+                data = json.load(fh)
+            if isinstance(data.get("planned_by_message"), dict):
+                raw_plans: dict[str, dict[str, Any]] = data["planned_by_message"]
+                by_topic: dict[str, str] = {}
+                for mid, pinfo in list(raw_plans.items()):
+                    topic_cf = _extract_conversation_topic(str(pinfo.get("subject") or "")).casefold()
+                    if topic_cf and topic_cf != "(sin asunto)":
+                        prev_mid = by_topic.get(topic_cf)
+                        if prev_mid and prev_mid != mid and prev_mid in raw_plans:
+                            del raw_plans[prev_mid]
+                        by_topic[topic_cf] = mid
+                self.planned_by_message = raw_plans
+            if isinstance(data.get("sent_batches"), list):
+                self.sent_batches = data["sent_batches"]
+        except Exception:
+            pass
+
+    def _save_persisted_state(self) -> None:
+        if self.admin_email == "admin@example.com":
+            return
+        path = self._state_file_path()
+        try:
+            with open(path, "w", encoding="utf-8") as fh:
+                json.dump(
+                    {
+                        "planned_by_message": self.planned_by_message,
+                        "sent_batches": self.sent_batches,
+                    },
+                    fh,
+                    ensure_ascii=False,
+                    indent=2,
+                )
+        except Exception:
+            pass
 
     def sync_messages(
         self,
@@ -229,6 +293,12 @@ class OutlookGraphService:
             table.Columns.Add("SenderEmailAddress")
             table.Columns.Add("MessageClass")
             table.Columns.Add(_PR_SENDER_SMTP_ADDRESS)
+            has_conv_topic = False
+            try:
+                table.Columns.Add("ConversationTopic")
+                has_conv_topic = True
+            except Exception:
+                pass
             try:
                 table.Sort("[ReceivedTime]", True)
             except Exception:
@@ -254,6 +324,12 @@ class OutlookGraphService:
                     sender_name = str(row[4] or "").strip()
                     sender_addr = str(row[5] or "").strip()
                     smtp_prop = str(row[7] or "").strip() if len(row) > 7 else ""
+                    raw_topic = (
+                        str(row[8] or "").strip()
+                        if has_conv_topic and len(row) > 8
+                        else ""
+                    )
+                    conversation_topic = _extract_conversation_topic(subject, raw_topic)
 
                     if smtp_prop and "@" in smtp_prop:
                         sender_email = smtp_prop
@@ -289,6 +365,7 @@ class OutlookGraphService:
                         {
                             "id": entry_id,
                             "subject": subject,
+                            "conversation_topic": conversation_topic,
                             "remitente_email": sender_email,
                             "remitente_nombre": sender_name,
                             "carpeta_origen": folder_path,
@@ -463,11 +540,14 @@ class OutlookGraphService:
         sender_email = cls._extract_sender_email(item)
         sender_name = str(getattr(item, "SenderName", "") or "").strip()
         subject = str(getattr(item, "Subject", "") or "")
+        raw_topic = str(getattr(item, "ConversationTopic", "") or "").strip()
+        conversation_topic = _extract_conversation_topic(subject, raw_topic)
         entry_id = str(getattr(item, "EntryID", "") or "")
 
         return {
             "id": entry_id,
             "subject": subject,
+            "conversation_topic": conversation_topic,
             "remitente_email": sender_email,
             "remitente_nombre": sender_name,
             "carpeta_origen": folder_path,
@@ -584,6 +664,8 @@ class OutlookGraphService:
         subject: str,
         body: str | None = None,
         postergado_por_proyecto: str = "No",
+        recipient_email: str = "",
+        recipient_name: str = "",
     ) -> dict[str, Any]:
         if not message_id:
             raise OutlookGraphError("message_id_required")
@@ -601,11 +683,20 @@ class OutlookGraphService:
         iso_year, iso_week, _ = start.isocalendar()
         semana_iso = f"{iso_year}-W{iso_week:02d}"
 
-        # Enforce maximum of 4 planned requests per ISO week (excluding the same message if being updated)
+        self._deduplicate_all_topics()
+        clean_topic_cf = _extract_conversation_topic(subject).casefold()
+
+        # Enforce maximum of 4 planned requests per ISO week (excluding the same message or same thread topic)
         existing_in_week = [
             mid
             for mid, plan in self.planned_by_message.items()
-            if plan.get("semana_iso") == semana_iso and mid != message_id
+            if plan.get("semana_iso") == semana_iso
+            and mid != message_id
+            and (
+                not clean_topic_cf
+                or clean_topic_cf == "(sin asunto)"
+                or _extract_conversation_topic(str(plan.get("subject") or "")).casefold() != clean_topic_cf
+            )
         ]
         if len(existing_in_week) >= self.MAX_REQUESTS_PER_WEEK:
             raise OutlookGraphError(
@@ -633,6 +724,8 @@ class OutlookGraphService:
                 result,
                 subject=subject,
                 postergado_por_proyecto=postergado_por_proyecto,
+                recipient_email=recipient_email,
+                recipient_name=recipient_name,
             )
             return result
 
@@ -664,6 +757,8 @@ class OutlookGraphService:
                 result,
                 subject=subject,
                 postergado_por_proyecto=postergado_por_proyecto,
+                recipient_email=recipient_email,
+                recipient_name=recipient_name,
             )
             return result
 
@@ -721,8 +816,87 @@ class OutlookGraphService:
             result,
             subject=subject,
             postergado_por_proyecto=postergado_por_proyecto,
+            recipient_email=recipient_email,
+            recipient_name=recipient_name,
         )
         return result
+
+    def _deduplicate_all_topics(self) -> None:
+        by_topic: dict[str, str] = {}
+        for mid, pinfo in list(self.planned_by_message.items()):
+            topic_cf = _extract_conversation_topic(str(pinfo.get("subject") or "")).casefold()
+            if topic_cf and topic_cf != "(sin asunto)":
+                prev_mid = by_topic.get(topic_cf)
+                if prev_mid and prev_mid != mid and prev_mid in self.planned_by_message:
+                    self.planned_by_message.pop(prev_mid, None)
+                by_topic[topic_cf] = mid
+
+    def _purge_same_topic_plans(self, message_id: str, subject: str) -> None:
+        topic_cf = _extract_conversation_topic(subject).casefold()
+        if not topic_cf or topic_cf == "(sin asunto)":
+            return
+        stale_ids = [
+            mid
+            for mid, pinfo in self.planned_by_message.items()
+            if mid != message_id
+            and _extract_conversation_topic(str(pinfo.get("subject") or "")).casefold() == topic_cf
+        ]
+        for mid in stale_ids:
+            self.planned_by_message.pop(mid, None)
+        if stale_ids:
+            stale_set = set(stale_ids)
+            for msg in self.messages:
+                if msg.get("id") in stale_set:
+                    for key in (
+                        "semana_planificada_inicio",
+                        "semana_planificada_fin",
+                        "semana_iso",
+                        "semana_numero",
+                        "outlook_event_id",
+                        "estado_planificacion",
+                        "postergado_por_proyecto",
+                    ):
+                        msg.pop(key, None)
+
+    def remove_message_plan(self, *, message_id: str, subject: str = "") -> dict[str, Any]:
+        topic_cf = _extract_conversation_topic(subject).casefold() if subject else ""
+        removed_ids: list[str] = []
+        if message_id in self.planned_by_message:
+            removed_plan = self.planned_by_message.pop(message_id)
+            removed_ids.append(message_id)
+            if not topic_cf and removed_plan.get("subject"):
+                topic_cf = _extract_conversation_topic(str(removed_plan.get("subject"))).casefold()
+
+        if topic_cf and topic_cf != "(sin asunto)":
+            extra_ids = [
+                mid
+                for mid, pinfo in list(self.planned_by_message.items())
+                if _extract_conversation_topic(str(pinfo.get("subject") or "")).casefold() == topic_cf
+            ]
+            for mid in extra_ids:
+                self.planned_by_message.pop(mid, None)
+                removed_ids.append(mid)
+
+        removed_set = set(removed_ids) | {message_id}
+        for msg in self.messages:
+            msg_topic_cf = _extract_conversation_topic(
+                str(msg.get("subject") or ""),
+                str(msg.get("conversation_topic") or ""),
+            ).casefold()
+            if msg.get("id") in removed_set or (topic_cf and msg_topic_cf == topic_cf):
+                for key in (
+                    "semana_planificada_inicio",
+                    "semana_planificada_fin",
+                    "semana_iso",
+                    "semana_numero",
+                    "outlook_event_id",
+                    "estado_planificacion",
+                    "postergado_por_proyecto",
+                ):
+                    msg.pop(key, None)
+
+        self._save_persisted_state()
+        return {"removed": True, "removed_ids": removed_ids}
 
     def _record_message_plan(
         self,
@@ -731,10 +905,14 @@ class OutlookGraphService:
         *,
         subject: str,
         postergado_por_proyecto: str = "No",
+        recipient_email: str = "",
+        recipient_name: str = "",
     ) -> None:
-        plan_info = {
+        clean_subject = _extract_conversation_topic(subject)
+        self._purge_same_topic_plans(message_id, clean_subject)
+        plan_info: dict[str, Any] = {
             "message_id": message_id,
-            "subject": subject,
+            "subject": clean_subject,
             "semana_planificada_inicio": plan_result["start_date"],
             "semana_planificada_fin": plan_result["end_date"],
             "semana_iso": plan_result["semana_iso"],
@@ -743,10 +921,15 @@ class OutlookGraphService:
             "estado_planificacion": "Planificado",
             "postergado_por_proyecto": (postergado_por_proyecto or "No").strip() or "No",
         }
+        if (recipient_email or "").strip():
+            plan_info["remitente_email"] = recipient_email.strip()
+        if (recipient_name or "").strip():
+            plan_info["remitente_nombre"] = recipient_name.strip()
         self.planned_by_message[message_id] = plan_info
         for msg in self.messages:
             if msg.get("id") == message_id:
                 msg.update(plan_info)
+        self._save_persisted_state()
 
     def _apply_planned_metadata(self, messages: list[dict[str, Any]]) -> None:
         for msg in messages:
@@ -759,13 +942,13 @@ class OutlookGraphService:
         seen: set[str] = set()
         for msg in self.messages:
             msg_id = str(msg.get("id") or "")
-            if msg.get("estado_planificacion") == "Planificado" and msg_id not in seen:
+            if msg.get("estado_planificacion") in {"Planificado", "Postergado"} and msg_id not in seen:
                 seen.add(msg_id)
                 planned.append(msg)
         for msg_id, plan in self.planned_by_message.items():
             if msg_id not in seen:
                 planned.append(plan)
-        planned.sort(key=lambda item: str(item.get("semana_planificada_inicio") or ""))
+        planned.sort(key=lambda item: str(item.get("semana_planificada_inicio") or "ZZZZ"))
         return planned
 
     def list_sent_batches(self) -> list[dict[str, Any]]:
@@ -782,6 +965,28 @@ class OutlookGraphService:
             if os.path.isfile(path):
                 return path
         return None
+
+    @classmethod
+    def _get_logo_scaled_dimensions(cls, target_h_px: int = 58) -> tuple[int, int]:
+        """
+        Return proportional (width_px, height_px) from the PNG header so Outlook Desktop
+        (which uses Word's HTML engine and requires explicit width/height attributes on <img>)
+        renders the logo at the exact compact size without stretching or blowing up.
+        """
+        img_w, img_h = 834, 278
+        logo_path = cls._resolve_logo_path()
+        if logo_path:
+            try:
+                import struct
+
+                with open(logo_path, "rb") as fh:
+                    header = fh.read(24)
+                if len(header) >= 24 and header[:8] == b"\x89PNG\r\n\x1a\n":
+                    img_w, img_h = struct.unpack(">II", header[16:24])
+            except Exception:
+                pass
+        target_w_px = int(round(target_h_px * (img_w / max(1, img_h))))
+        return target_w_px, target_h_px
 
     @classmethod
     def build_planning_excel_bytes(cls, rows: list[dict[str, Any]]) -> bytes:
@@ -835,13 +1040,19 @@ class OutlookGraphService:
         )
         sheet_rows_xml.append(f'<row r="5" ht="22" customHeight="1">{header_cells}</row>')
 
+        def safe_cell(val: Any) -> str:
+            text = str(val if val is not None else "")
+            if text.startswith(("=", "+", "-", "@", "\t", "\r")):
+                text = f"'{text}"
+            return xml_escape(text)
+
         # Data rows starting at row 6 (style s="3" = regular cell with border)
         for idx, item in enumerate(rows, start=6):
-            semana_val = xml_escape(item.get("semana", ""))
-            postergado_val = xml_escape(item.get("postergado_por_proyecto", "No"))
-            usuario_val = xml_escape(item.get("usuario", ""))
-            correo_val = xml_escape(item.get("correo", ""))
-            asunto_val = xml_escape(item.get("asunto", ""))
+            semana_val = safe_cell(item.get("semana", ""))
+            postergado_val = safe_cell(item.get("postergado_por_proyecto", "No"))
+            usuario_val = safe_cell(item.get("usuario", ""))
+            correo_val = safe_cell(item.get("correo", ""))
+            asunto_val = safe_cell(item.get("asunto", ""))
             row_xml = (
                 f'<row r="{idx}" ht="20" customHeight="1">'
                 f'<c r="A{idx}" t="inlineStr" s="3"><is><t>{semana_val}</t></is></c>'
@@ -1056,9 +1267,11 @@ class OutlookGraphService:
             if line.strip()
         )
 
+        logo_w, logo_h = cls._get_logo_scaled_dimensions(60)
         logo_cell_content = (
-            f'<img src="cid:{logo_cid}" alt="HELPDESK · Soporte &amp; Planificación TI" '
-            'style="max-height:68px;max-width:260px;height:auto;width:auto;display:block;margin:0 auto;" />'
+            f'<img src="cid:{logo_cid}" alt="HELPDESK · Gestión de Solicitudes" '
+            f'width="{logo_w}" height="{logo_h}" '
+            f'style="width:{logo_w}px;height:{logo_h}px;max-height:{logo_h}px;max-width:{logo_w}px;display:block;margin:0 auto;border:0;" />'
             if logo_cid
             else "LOGO HELPDESK"
         )
@@ -1087,6 +1300,39 @@ class OutlookGraphService:
             "</div>"
         )
 
+    @staticmethod
+    def _parse_scheduled_datetime(raw: str | None) -> datetime | None:
+        text = (raw or "").strip()
+        if not text:
+            return None
+        try:
+            normalized = text.replace("Z", "")
+            dt = datetime.fromisoformat(normalized)
+            if dt.tzinfo is not None:
+                dt = dt.astimezone().replace(tzinfo=None)
+        except ValueError as exc:
+            raise OutlookGraphError(
+                "Formato de fecha y hora programada inválido.",
+                status_code=400,
+            ) from exc
+        if dt <= datetime.now():
+            raise OutlookGraphError(
+                "La fecha y hora programada debe ser posterior al momento actual.",
+                status_code=400,
+            )
+        return dt
+
+    @staticmethod
+    def _apply_deferred_delivery(mail: Any, scheduled_dt: datetime | None) -> None:
+        if scheduled_dt is None:
+            return
+        try:
+            import pywintypes  # type: ignore[import-not-found,import-untyped]
+
+            mail.DeferredDeliveryTime = pywintypes.Time(scheduled_dt)
+        except Exception:
+            mail.DeferredDeliveryTime = scheduled_dt
+
     def send_planning_excel_email(
         self,
         *,
@@ -1097,17 +1343,20 @@ class OutlookGraphService:
         rows: list[dict[str, Any]],
         filename: str = "Planificacion_Helpdesk.xlsx",
         mode: str = "send",
+        scheduled_at: str | None = None,
     ) -> dict[str, Any]:
         """
         Generate the Helpdesk Excel (.xlsx) file, attach it to an Outlook email
-        with the formatted HTML table, and either open the draft in Outlook ('display')
-        or send it immediately ('send') after user approval.
+        with the formatted HTML table, and either open the draft in Outlook ('display'),
+        schedule its delivery ('scheduled_at' via DeferredDeliveryTime), or send it immediately ('send').
         """
         clean_recipients = [r.strip() for r in recipients if r and "@" in r]
         if not clean_recipients:
             raise OutlookGraphError("Debes indicar al menos un destinatario válido.", status_code=400)
         if not rows:
             raise OutlookGraphError("No hay solicitudes en la tabla para enviar.", status_code=400)
+
+        scheduled_dt = self._parse_scheduled_datetime(scheduled_at)
 
         logo_path = self._resolve_logo_path()
         logo_cid = "logo_helpdesk_umbral" if logo_path else None
@@ -1152,21 +1401,28 @@ class OutlookGraphService:
                         pass
                 mail.HTMLBody = html_body
                 mail.Attachments.Add(temp_path)
+                self._apply_deferred_delivery(mail, scheduled_dt)
 
                 if mode == "display":
                     mail.Display(False)
-                    status_label = "draft_opened"
+                    status_label = "draft_scheduled" if scheduled_dt else "draft_opened"
                 else:
                     mail.Send()
-                    status_label = "sent"
+                    status_label = "scheduled" if scheduled_dt else "sent"
+                    shutil.rmtree(temp_dir, ignore_errors=True)
             except Exception as exc:
-                raise OutlookGraphError(f"Error al procesar el correo en Outlook: {exc}", status_code=503) from exc
+                shutil.rmtree(temp_dir, ignore_errors=True)
+                raise OutlookGraphError(
+                    "No se pudo procesar o enviar el correo desde Outlook local. Verifica que Outlook esté abierto.",
+                    status_code=503,
+                ) from exc
         finally:
             pythoncom.CoUninitialize()
 
         batch_record = {
             "batch_id": f"plan-{uuid.uuid4().hex[:8]}",
             "created_at": datetime.now().isoformat(timespec="seconds"),
+            "scheduled_for": scheduled_dt.isoformat(timespec="minutes") if scheduled_dt else None,
             "subject": subject,
             "recipients": clean_recipients,
             "cc_recipients": cc_recipients or [],
@@ -1176,7 +1432,198 @@ class OutlookGraphService:
             "rows": rows,
         }
         self.sent_batches.append(batch_record)
+        self._save_persisted_state()
         return batch_record
+
+    def postpone_and_notify_message(
+        self,
+        *,
+        message_id: str,
+        subject: str,
+        recipient_email: str = "",
+        recipient_name: str = "",
+        motivo_proyecto: str = "Sí — Prioridad de Proyecto",
+        notify_user: bool = False,
+        notify_mode: str = "display",
+        notify_subject: str = "",
+        notify_body: str = "",
+        scheduled_at: str | None = None,
+        new_start_date: date | None = None,
+        new_end_date: date | None = None,
+    ) -> dict[str, Any]:
+        """
+        Mark a request as 'Postergado' (either releasing its weekly slot or reprogramming it
+        to a new week) and optionally send/display a notification email to the requester in Outlook.
+        """
+        if not message_id:
+            raise OutlookGraphError("message_id_required", status_code=400)
+
+        scheduled_dt = self._parse_scheduled_datetime(scheduled_at) if notify_user else None
+
+        clean_motivo = (motivo_proyecto or "Sí — Prioridad de Proyecto").strip() or "Sí — Prioridad de Proyecto"
+
+        if new_start_date and new_end_date:
+            if new_end_date < new_start_date:
+                raise OutlookGraphError("end_date_before_start_date", status_code=400)
+            iso_year, iso_week, _ = new_start_date.isocalendar()
+            semana_iso = f"{iso_year}-W{iso_week:02d}"
+            self._deduplicate_all_topics()
+            clean_topic_cf = _extract_conversation_topic(subject).casefold()
+            existing_in_week = [
+                mid
+                for mid, plan in self.planned_by_message.items()
+                if plan.get("semana_iso") == semana_iso
+                and mid != message_id
+                and (
+                    not clean_topic_cf
+                    or clean_topic_cf == "(sin asunto)"
+                    or _extract_conversation_topic(str(plan.get("subject") or "")).casefold() != clean_topic_cf
+                )
+            ]
+            if len(existing_in_week) >= self.MAX_REQUESTS_PER_WEEK:
+                raise OutlookGraphError(
+                    f"La Semana {iso_week} ya alcanzó el límite de {self.MAX_REQUESTS_PER_WEEK} solicitudes planificadas.",
+                    status_code=409,
+                )
+            start_str = new_start_date.isoformat()
+            end_str = new_end_date.isoformat()
+            semana_num: int | None = iso_week
+            ventana_label = f"Reprogramado · Semana {iso_week} ({start_str} a {end_str})"
+        else:
+            semana_iso = "POSTERGADO"
+            start_str = "POSTERGADO"
+            end_str = ""
+            semana_num = None
+            ventana_label = "Postergado (En espera de asignación de semana)"
+
+        clean_subject = _extract_conversation_topic(subject)
+        self._purge_same_topic_plans(message_id, clean_subject)
+        plan_info: dict[str, Any] = {
+            "message_id": message_id,
+            "subject": clean_subject,
+            "semana_planificada_inicio": start_str,
+            "semana_planificada_fin": end_str,
+            "semana_iso": semana_iso,
+            "semana_numero": semana_num,
+            "outlook_event_id": "postponed",
+            "estado_planificacion": "Postergado",
+            "postergado_por_proyecto": clean_motivo,
+        }
+        if (recipient_email or "").strip():
+            plan_info["remitente_email"] = recipient_email.strip()
+        if (recipient_name or "").strip():
+            plan_info["remitente_nombre"] = recipient_name.strip()
+        self.planned_by_message[message_id] = plan_info
+        for msg in self.messages:
+            if msg.get("id") == message_id:
+                msg.update(plan_info)
+        self._save_persisted_state()
+
+        notification_status = "skipped"
+        clean_recipient = (recipient_email or "").strip()
+        if notify_user and "@" in clean_recipient:
+            logo_path = self._resolve_logo_path()
+            logo_cid = "logo_helpdesk_umbral" if logo_path else None
+
+            def esc(val: Any) -> str:
+                return html.escape(str(val if val is not None else ""))
+
+            paragraphs = "".join(
+                f'<p style="font-family:Calibri,Arial,sans-serif;font-size:14px;color:#1e293b;margin:0 0 10px;">{esc(line)}</p>'
+                for line in (notify_body or "").splitlines()
+                if line.strip()
+            )
+            logo_w, logo_h = self._get_logo_scaled_dimensions(56)
+            logo_html = (
+                f'<div style="margin-bottom:14px;">'
+                f'<img src="cid:{logo_cid}" alt="HELPDESK" width="{logo_w}" height="{logo_h}" '
+                f'style="width:{logo_w}px;height:{logo_h}px;max-height:{logo_h}px;max-width:{logo_w}px;display:block;border:0;" />'
+                f"</div>"
+                if logo_cid
+                else ""
+            )
+            html_notice = (
+                f"<div>{logo_html}{paragraphs}"
+                '<table style="border-collapse:collapse;margin-top:14px;min-width:540px;font-family:Calibri,Arial,sans-serif;">'
+                '<tr style="background:#f2f4f0;font-weight:700;">'
+                '<th colspan="2" style="border:1px solid #222;padding:8px 12px;text-align:left;font-size:13px;">RESUMEN DE SOLICITUD — HELPDESK</th>'
+                "</tr>"
+                f'<tr><td style="border:1px solid #222;padding:7px 12px;font-weight:700;width:165px;font-size:13px;">REQUERIMIENTO</td><td style="border:1px solid #222;padding:7px 12px;font-size:13px;">{esc(clean_subject)}</td></tr>'
+                f'<tr><td style="border:1px solid #222;padding:7px 12px;font-weight:700;font-size:13px;">ESTADO</td><td style="border:1px solid #222;padding:7px 12px;font-size:13px;color:#b45309;font-weight:700;">{esc(ventana_label)}</td></tr>'
+                f'<tr><td style="border:1px solid #222;padding:7px 12px;font-weight:700;font-size:13px;">MOTIVO</td><td style="border:1px solid #222;padding:7px 12px;font-size:13px;">{esc(clean_motivo)}</td></tr>'
+                "</table></div>"
+            )
+
+            try:
+                import pythoncom  # type: ignore[import-not-found,import-untyped]
+                import win32com.client  # type: ignore[import-not-found,import-untyped]
+            except ImportError as exc:
+                raise OutlookGraphError("pywin32_not_installed", status_code=503) from exc
+
+            pythoncom.CoInitialize()
+            try:
+                try:
+                    outlook = win32com.client.Dispatch("Outlook.Application")
+                    mail = outlook.CreateItem(0)
+                    mail.To = clean_recipient
+                    mail.Subject = (
+                        notify_subject.strip()
+                        or f"Actualización de su solicitud: {subject} - Helpdesk"
+                    )
+                    if logo_path and logo_cid:
+                        logo_att = mail.Attachments.Add(logo_path)
+                        try:
+                            logo_att.PropertyAccessor.SetProperty(
+                                "http://schemas.microsoft.com/mapi/proptag/0x3712001F",
+                                logo_cid,
+                            )
+                        except Exception:
+                            pass
+                    mail.HTMLBody = html_notice
+                    self._apply_deferred_delivery(mail, scheduled_dt)
+                    if notify_mode == "display":
+                        mail.Display(False)
+                        notification_status = "draft_scheduled" if scheduled_dt else "draft_opened"
+                    else:
+                        mail.Send()
+                        notification_status = "scheduled" if scheduled_dt else "sent"
+                except Exception as exc:
+                    raise OutlookGraphError(
+                        "No se pudo procesar o enviar el aviso al usuario desde Outlook local.",
+                        status_code=503,
+                    ) from exc
+            finally:
+                pythoncom.CoUninitialize()
+
+            self.sent_batches.append(
+                {
+                    "batch_id": f"aviso-{uuid.uuid4().hex[:8]}",
+                    "created_at": datetime.now().isoformat(timespec="seconds"),
+                    "scheduled_for": scheduled_dt.isoformat(timespec="minutes") if scheduled_dt else None,
+                    "subject": notify_subject.strip() or f"Aviso de postergación: {subject}",
+                    "recipients": [clean_recipient],
+                    "cc_recipients": [],
+                    "rows_count": 1,
+                    "filename": "Notificación individual de postergación",
+                    "status": notification_status,
+                    "rows": [
+                        {
+                            "message_id": message_id,
+                            "semana": ventana_label,
+                            "postergado_por_proyecto": clean_motivo,
+                            "usuario": recipient_name or clean_recipient.split("@")[0],
+                            "correo": clean_recipient,
+                            "asunto": subject,
+                        }
+                    ],
+                }
+            )
+            self._save_persisted_state()
+
+        return {
+            **plan_info,
+            "notification_status": notification_status,
+        }
 
     @staticmethod
     def _create_local_calendar_event(

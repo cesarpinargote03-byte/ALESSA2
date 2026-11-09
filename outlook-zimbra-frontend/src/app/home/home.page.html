@@ -1,7 +1,7 @@
 <div class="workspace">
   <aside class="sidebar">
-    <a class="brand" href="/" aria-label="Umbral, inicio">
-      <span class="brand-mark"><span></span><span></span><span></span></span>
+    <a class="brand" href="/" aria-label="Umbral Pro, inicio">
+      <img class="brand-logo-icon" src="assets/icon/favicon.svg?v=3" alt="Umbral Pro" width="44" height="44" />
       <span class="brand-copy">
         <strong>umbral</strong>
         <small>GESTIÓN INTERNA</small>
@@ -16,27 +16,27 @@
 
     <nav class="primary-nav" aria-label="Navegación principal">
       <p class="nav-caption">ESPACIO DE TRABAJO</p>
-      <button type="button" class="nav-link" [class.active]="activeView === 'overview'" [class.sidebar-item-active]="activeView === 'overview'" (click)="setView('overview')">
+      <button type="button" class="nav-link nav-link-overview" [class.active]="activeView === 'overview'" [class.sidebar-item-active]="activeView === 'overview'" (click)="setView('overview')">
         <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5" /><rect x="13.5" y="3.5" width="7" height="7" rx="1.5" /><rect x="3.5" y="13.5" width="7" height="7" rx="1.5" /><rect x="13.5" y="13.5" width="7" height="7" rx="1.5" /></svg>
         <span>Resumen</span>
       </button>
-      <button type="button" class="nav-link" [class.active]="activeView === 'inbox'" [class.sidebar-item-active]="activeView === 'inbox'" (click)="setView('inbox')">
+      <button type="button" class="nav-link nav-link-inbox" [class.active]="activeView === 'inbox'" [class.sidebar-item-active]="activeView === 'inbox'" (click)="setView('inbox')">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5h16v13H4z" /><path d="M4 13h4l1.5 2h5L16 13h4" /></svg>
         <span>Bandeja</span>
-        <span class="nav-count">{{ messages.length }}</span>
+        <span class="nav-count nav-count-inbox">{{ displayMessages.length }}</span>
       </button>
-      <button type="button" class="nav-link" [class.active]="activeView === 'planning'" [class.sidebar-item-active]="activeView === 'planning'" (click)="setView('planning')">
+      <button type="button" class="nav-link nav-link-planning" [class.active]="activeView === 'planning'" [class.sidebar-item-active]="activeView === 'planning'" (click)="setView('planning')">
         <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2" /><path d="M7.5 3.5v3M16.5 3.5v3M3.5 9.5h17" /><path d="m8 14 2 2 5-5" /></svg>
         <span>Planificación</span>
-        <span class="nav-count" *ngIf="plannedMessages.length">{{ plannedMessages.length }}</span>
+        <span class="nav-count nav-count-planning" *ngIf="plannedMessages.length">{{ plannedMessages.length }}</span>
       </button>
-      <button type="button" class="nav-link" [class.active]="activeView === 'batches'" [class.sidebar-item-active]="activeView === 'batches'" (click)="setView('batches')">
+      <button type="button" class="nav-link nav-link-batches" [class.active]="activeView === 'batches'" [class.sidebar-item-active]="activeView === 'batches'" (click)="setView('batches')">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7.5h16v12H4zM4 8l8 6 8-6M8 4.5h8" /></svg>
-        <span>Reenvíos</span>
+        <span>Envíos Outlook</span>
       </button>
 
       <p class="nav-caption nav-caption-spaced">PREFERENCIAS</p>
-      <button type="button" class="nav-link" [class.active]="activeView === 'settings'" [class.sidebar-item-active]="activeView === 'settings'" (click)="setView('settings')">
+      <button type="button" class="nav-link nav-link-settings" [class.active]="activeView === 'settings'" [class.sidebar-item-active]="activeView === 'settings'" (click)="setView('settings')">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3" /><path d="m19.4 15 .1.1 1.2 1-1.2 2.1-1.5-.5a7.8 7.8 0 0 1-1.6.9l-.3 1.6h-2.4l-.3-1.6a7.8 7.8 0 0 1-1.6-.9l-1.5.5-1.2-2.1 1.2-1a7.2 7.2 0 0 1 0-1.9l-1.2-1 1.2-2.1 1.5.5a7.8 7.8 0 0 1 1.6-.9l.3-1.6h2.4l.3 1.6a7.8 7.8 0 0 1 1.6.9l1.5-.5 1.2 2.1-1.2 1a7.2 7.2 0 0 1 0 1.8Z" transform="translate(-1 -1)" /></svg>
         <span>Configuración</span>
       </button>
@@ -67,7 +67,7 @@
       <div class="breadcrumbs">
         <span>Operaciones</span>
         <span class="crumb-separator">/</span>
-        <strong>{{ activeView === 'inbox' ? 'Bandeja' : activeView === 'overview' ? 'Resumen' : activeView === 'planning' ? 'Planificación' : activeView === 'batches' ? 'Reenvíos' : 'Configuración' }}</strong>
+        <strong>{{ activeView === 'inbox' ? 'Bandeja' : activeView === 'overview' ? 'Resumen' : activeView === 'planning' ? 'Planificación' : activeView === 'batches' ? 'Envíos Outlook' : 'Configuración' }}</strong>
       </div>
       <div class="topbar-actions">
         <div class="date-stamp">
@@ -106,7 +106,7 @@
       <section class="view" *ngIf="activeView === 'inbox'">
         <div class="page-heading">
           <div>
-            <p class="eyebrow">CENTRO DE SOLICITUDES <span class="eyebrow-line"></span> {{ messages.length }} CARGADOS</p>
+            <p class="eyebrow">CENTRO DE SOLICITUDES <span class="eyebrow-line"></span> {{ displayMessages.length }} HILOS · {{ messages.length }} CORREOS</p>
             <h1>La bandeja, <em>en orden.</em></h1>
             <p class="page-subtitle">Todo lo que requiere tu atención, en un solo lugar.</p>
           </div>
@@ -117,19 +117,19 @@
         </div>
 
         <div class="stats-grid">
-          <article class="stat-card stat-highlight umbral-card">
-            <div class="stat-top"><span>Mensajes cargados</span><span class="stat-icon icon-box">↘</span></div>
-            <div class="stat-value">{{ messages.length }}<span class="stat-trend" *ngIf="usingDemoData">+12%</span></div>
-            <div class="stat-foot"><span class="tiny-bars" *ngIf="usingDemoData"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span><span>{{ usingDemoData ? 'vs. mes anterior · muestra' : 'En la sincronización actual' }}</span></div>
+          <article class="stat-card stat-card-threads stat-highlight umbral-card">
+            <div class="stat-top"><span class="stat-label stat-label-threads">{{ groupByThread ? 'Hilos / Solicitudes' : 'Mensajes cargados' }}</span><span class="stat-icon icon-box kpi-icon-threads">↘</span></div>
+            <div class="stat-value stat-value-threads">{{ displayMessages.length }}<span class="stat-trend" *ngIf="usingDemoData">+12%</span></div>
+            <div class="stat-foot"><span class="tiny-bars" *ngIf="usingDemoData"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span><span>{{ usingDemoData ? 'vs. mes anterior · muestra' : (groupByThread ? 'De ' + messages.length + ' correos totales (' + collapsedRepliesCount + ' respuestas agrupadas)' : 'En la sincronización actual') }}</span></div>
           </article>
-          <article class="stat-card umbral-card">
-            <div class="stat-top"><span>Caídas / Alertas</span><span class="stat-icon icon-box"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v6l3.5 2" /><circle cx="10" cy="10" r="7" /></svg></span></div>
-            <div class="stat-value">{{ usingDemoData ? unreadCount : failureCount }}<span class="stat-context">requieren atención</span></div>
+          <article class="stat-card stat-card-alerts umbral-card">
+            <div class="stat-top"><span class="stat-label stat-label-alerts">Caídas / Alertas</span><span class="stat-icon icon-box kpi-icon-alerts"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v6l3.5 2" /><circle cx="10" cy="10" r="7" /></svg></span></div>
+            <div class="stat-value stat-value-alerts">{{ usingDemoData ? unreadCount : failureCount }}<span class="stat-context">requieren atención</span></div>
             <div class="stat-foot"><span class="stat-foot-dot"></span><span>{{ usingDemoData ? 'En tu bandeja · muestra' : 'Detectados por triaje semántico' }}</span></div>
           </article>
-          <article class="stat-card umbral-card">
-            <div class="stat-top"><span>Planificados</span><span class="stat-icon icon-box"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m4 13 4-4 3 2 5-6M12 5h4v4" /></svg></span></div>
-            <div class="stat-value">{{ plannedMessages.length }} <span class="stat-unit">solicitudes</span></div>
+          <article class="stat-card stat-card-planned umbral-card">
+            <div class="stat-top"><span class="stat-label stat-label-planned">Planificados</span><span class="stat-icon icon-box kpi-icon-planned"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m4 13 4-4 3 2 5-6M12 5h4v4" /></svg></span></div>
+            <div class="stat-value stat-value-planned">{{ plannedMessages.length }} <span class="stat-unit">solicitudes</span></div>
             <div class="stat-foot"><span class="good-trend">{{ successCount }} OK</span><span>Servicios restablecidos en bandeja</span></div>
           </article>
         </div>
@@ -173,6 +173,15 @@
               </select>
               <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m6 8 4 4 4-4" /></svg>
             </label>
+            <button
+              type="button"
+              class="thread-toggle-btn"
+              [class.is-active]="groupByThread"
+              (click)="toggleGroupByThread()"
+              title="Agrupa todas las respuestas (RE:/RV:) de un mismo hilo en una sola solicitud conservando al usuario original"
+            >
+              <span>{{ groupByThread ? '🔗 Hilos agrupados (' + groupedMessages.length + ')' : '📄 Mensajes sueltos (' + messages.length + ')' }}</span>
+            </button>
           </div>
 
           <div class="table-wrap">
@@ -222,13 +231,14 @@
                       <span class="unread-dot" *ngIf="usingDemoData && index < 2"></span>
                       <span class="subject-title">{{ message.subject }}</span>
                       <span class="subject-subtitle">
-                        <span class="planned-week-badge" *ngIf="message.semana_planificada_inicio">📅 {{ formatPlanBadge(message) }}</span>
-                        <span *ngIf="!message.semana_planificada_inicio">{{ message.id.startsWith('demo-') ? 'Solicitud de gestión' : 'Mensaje de Outlook' }}</span>
+                        <span class="thread-count-badge" *ngIf="message.thread_count && message.thread_count > 1">💬 {{ message.thread_count }} en hilo</span>
+                        <span class="planned-week-badge inbox-week-badge" [class.postponed-badge]="message.semana_iso === 'POSTERGADO' || message.estado_planificacion === 'Postergado'" [class.inbox-postponed-badge]="message.semana_iso === 'POSTERGADO' || message.estado_planificacion === 'Postergado'" *ngIf="message.semana_planificada_inicio">{{ (message.semana_iso === 'POSTERGADO' || message.estado_planificacion === 'Postergado') ? '⏸ ' : '📅 ' }}{{ formatPlanBadge(message) }}</span>
+                        <span class="subject-meta-hint" *ngIf="!message.semana_planificada_inicio">{{ message.id.startsWith('demo-') ? 'Solicitud de gestión' : (message.thread_count && message.thread_count > 1 ? 'Hilo consolidado · Solicitante original' : 'Mensaje de Outlook') }}</span>
                       </span>
                     </div>
                   </td>
                   <td class="col-cell-category">
-                    <span class="category-tag" [class.category-olive]="message.categoria === 'Presupuesto' || message.categoria === 'Finanzas'" [class.category-terra]="message.categoria === 'Convenios' || message.categoria === 'Proyectos'">{{ message.categoria || 'Sin categoría' }}</span>
+                    <span class="category-tag inbox-category-tag" [class.category-olive]="message.categoria === 'Presupuesto' || message.categoria === 'Finanzas'" [class.category-terra]="message.categoria === 'Convenios' || message.categoria === 'Proyectos'">{{ message.categoria || 'Sin categoría' }}</span>
                   </td>
                   <td class="col-cell-folder">
                     <div class="folder-label">
@@ -346,9 +356,9 @@
               <label class="select-wrap">
                 <span class="sr-only">Filtrar por semana</span>
                 <select [(ngModel)]="selectedPlanningWeek">
-                  <option value="">Todas las semanas ({{ plannedMessages.length }})</option>
+                  <option value="">Todas las semanas y postergados ({{ plannedMessages.length }})</option>
                   <option *ngFor="let wk of plannedWeeksSummary" [value]="wk.isoWeek">
-                    {{ wk.label }} ({{ wk.count }}/{{ maxPerWeek }} cupos)
+                    {{ wk.isPostponed ? wk.label + ' (' + wk.count + ')' : wk.label + ' (' + wk.count + '/' + maxPerWeek + ' cupos)' }}
                   </option>
                 </select>
                 <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m6 8 4 4 4-4" /></svg>
@@ -374,12 +384,14 @@
                 </tr>
               </thead>
               <tbody>
-                <tr class="mail-row" *ngFor="let item of filteredPlannedMessages; let idx = index" (click)="selectedMessage = item">
+                <tr class="mail-row planning-row" *ngFor="let item of filteredPlannedMessages; let idx = index" (click)="selectedMessage = item">
                   <td class="col-cell-sender">
-                    <span class="planned-week-badge">📅 {{ formatPlanBadge(item) }}</span>
+                    <span class="planned-week-badge planning-week-badge" [class.postponed-badge]="item.semana_iso === 'POSTERGADO' || item.estado_planificacion === 'Postergado'" [class.planning-postponed-badge]="item.semana_iso === 'POSTERGADO' || item.estado_planificacion === 'Postergado'">
+                      {{ (item.semana_iso === 'POSTERGADO' || item.estado_planificacion === 'Postergado') ? '⏸ ' : '📅 ' }}{{ formatPlanBadge(item) }}
+                    </span>
                   </td>
                   <td class="col-cell-category">
-                    <span class="category-tag" [class.category-terra]="item.postergado_por_proyecto && item.postergado_por_proyecto !== 'No'">
+                    <span class="category-tag planning-motivo-tag" [class.category-terra]="item.postergado_por_proyecto && item.postergado_por_proyecto !== 'No'">
                       {{ item.postergado_por_proyecto || 'No' }}
                     </span>
                   </td>
@@ -401,8 +413,22 @@
                     </div>
                   </td>
                   <td class="col-cell-actions row-actions">
-                    <button type="button" class="btn-plan-row row-action" title="Cambiar semana / editar" (click)="openPlanner(item, $event)">
+                    <button
+                      type="button"
+                      class="btn-plan-row row-action"
+                      title="Cambiar entre Semana y Postergado / Notificar al usuario"
+                      (click)="openPlanner(item, $event)"
+                    >
                       <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="4.5" width="14" height="13" rx="2" /><path d="M6.5 2.5v4M13.5 2.5v4M3 8.5h14M7 12h2M11 12h2" /></svg>
+                    </button>
+                    <button
+                      type="button"
+                      class="btn-plan-row row-action"
+                      *ngIf="item.semana_iso !== 'POSTERGADO'"
+                      title="Marcar como Postergado y avisar al usuario"
+                      (click)="openPlanner(item, $event, true)"
+                    >
+                      ⏸
                     </button>
                     <button type="button" class="btn-detail-row row-more" title="Quitar de planificación" (click)="unplanMessage(item, $event)">×</button>
                   </td>
@@ -423,9 +449,9 @@
       <section class="view secondary-view" *ngIf="activeView === 'batches'">
         <div class="page-heading">
           <div>
-            <p class="eyebrow">CORREO SALIENTE</p>
-            <h1>Reenvíos <em>con registro.</em></h1>
-            <p class="page-subtitle">Historial de planificaciones en Excel enviadas o abiertas en Outlook con tu aprobación.</p>
+            <p class="eyebrow">CORREO SALIENTE OUTLOOK</p>
+            <h1>Envíos Outlook <em>con registro.</em></h1>
+            <p class="page-subtitle">Historial de planificaciones en Excel enviadas o abiertas directamente desde Outlook con tu aprobación.</p>
           </div>
           <button type="button" class="button button-outline" *ngIf="plannedMessages.length" (click)="setView('planning'); openExcelPreview()">
             Nuevo envío Excel →
@@ -471,8 +497,20 @@
                     <span class="category-tag">{{ batch.rows_count }} solicitudes</span>
                   </td>
                   <td class="col-cell-category">
-                    <span class="category-tag category-olive">
-                      {{ batch.status === 'sent' ? 'Enviado por Outlook' : 'Borrador abierto' }}
+                    <span
+                      class="category-tag batch-status-tag"
+                      [class.category-olive]="batch.status === 'sent'"
+                      [class.batch-scheduled-tag]="batch.status === 'scheduled' || batch.status === 'draft_scheduled'"
+                    >
+                      {{
+                        batch.status === 'scheduled'
+                          ? '🕒 Programado · ' + formatScheduledLabel(batch.scheduled_for || '')
+                          : batch.status === 'draft_scheduled'
+                            ? '🕒 Borrador prog. · ' + formatScheduledLabel(batch.scheduled_for || '')
+                            : batch.status === 'sent'
+                              ? '✓ Enviado por Outlook'
+                              : '✉ Borrador abierto'
+                      }}
                     </span>
                   </td>
                 </tr>
@@ -487,9 +525,9 @@
       </section>
 
       <section class="view secondary-view" *ngIf="activeView === 'settings'">
-        <div class="page-heading"><div><p class="eyebrow">PREFERENCIAS DEL ESPACIO</p><h1>Todo en <em>su lugar.</em></h1><p class="page-subtitle">Conexiones y preferencias para tu espacio de trabajo.</p></div></div>
-        <div class="settings-card"><div class="settings-card-heading"><span class="settings-brand microsoft-brand">M</span><div><strong>Cuenta Microsoft ({{ connectedEmail || 'Sin cuenta detectada' }})</strong><p>Acceso a correo y calendario de Outlook</p></div><span class="connection-pill" [class.is-connected]="authenticated"><i></i>{{ authenticated ? 'Conectada' : 'Sin conectar' }}</span></div><div class="settings-card-footer"><span>{{ authenticated ? 'Conectado a ' + (connectedEmail || 'tu sesión de Outlook') : 'Inicia sesión para habilitar las funciones de Outlook.' }}</span><button type="button" class="button button-outline" (click)="startLogin()">{{ authenticated ? 'Cambiar / resincronizar' : 'Conectar cuenta' }}</button></div></div>
-        <div class="settings-note"><span>i</span><p>Tu cuenta se usa únicamente para las operaciones que solicitas. Los mensajes y credenciales no se almacenan en esta interfaz.</p></div>
+        <div class="page-heading"><div><p class="eyebrow">PREFERENCIAS DEL ESPACIO</p><h1>Todo en <em>su lugar.</em></h1><p class="page-subtitle">Conexiones y preferencias de Outlook para tu espacio de trabajo.</p></div></div>
+        <div class="settings-card"><div class="settings-card-heading"><span class="settings-brand microsoft-brand">M</span><div><strong>Cuenta Microsoft Outlook ({{ connectedEmail || 'Sin cuenta detectada' }})</strong><p>Acceso a correo, carpetas, calendario y envíos de Outlook</p></div><span class="connection-pill" [class.is-connected]="authenticated"><i></i>{{ authenticated ? 'Conectada' : 'Sin conectar' }}</span></div><div class="settings-card-footer"><span>{{ authenticated ? 'Conectado a ' + (connectedEmail || 'tu sesión de Outlook') : 'Inicia sesión para habilitar las funciones de Outlook.' }}</span><div class="planning-header-actions"><button type="button" class="button button-outline" (click)="startLogin()">{{ authenticated ? 'Cambiar / resincronizar' : 'Conectar cuenta' }}</button><button type="button" class="button button-outline" *ngIf="authenticated" (click)="logout()">Cerrar sesión</button></div></div></div>
+        <div class="settings-note"><span>i</span><p>Tu cuenta se usa únicamente para las operaciones que solicitas. Los mensajes, eventos y envíos se procesan directamente con Outlook.</p></div>
       </section>
     </div>
   </main>
@@ -500,13 +538,33 @@
       <p class="eyebrow">DETALLE DE SOLICITUD <span class="eyebrow-line"></span> {{ selectedMessage.id.startsWith('demo-') ? 'MUESTRA' : 'OUTLOOK' }}</p>
       <span class="detail-category">{{ selectedMessage.categoria || 'Sin categoría' }}</span>
       <h2>{{ selectedMessage.subject }}</h2>
-      <div class="detail-sender"><span class="sender-avatar avatar-2">{{ selectedMessage.remitente_email.slice(0, 1).toUpperCase() }}</span><span><strong>{{ selectedMessage.remitente_email.split('@')[0].replace('.', ' ') }}</strong><small>{{ selectedMessage.remitente_email }}</small></span></div>
+      <div class="detail-sender"><span class="sender-avatar avatar-2">{{ (selectedMessage.remitente_nombre || selectedMessage.remitente_email).slice(0, 1).toUpperCase() }}</span><span><strong>{{ selectedMessage.remitente_nombre || selectedMessage.remitente_email.split('@')[0].replace('.', ' ') }}</strong><small>{{ selectedMessage.remitente_email }}</small></span></div>
       <div class="detail-meta">
         <span>RECIBIDO</span><strong>{{ selectedMessage.received_at | date:'d MMMM yyyy, HH:mm':'':'es' }}</strong>
         <span>CARPETA</span><strong>{{ selectedMessage.carpeta_origen }}</strong>
         <span>AÑO FISCAL</span><strong>{{ selectedMessage.ano_fiscal || '—' }}</strong>
+        <span>CORREOS EN EL HILO</span><strong>{{ selectedMessage.thread_count || 1 }} mensaje(s)</strong>
         <span>PLANIFICACIÓN</span><strong>{{ selectedMessage.semana_planificada_inicio ? formatPlanBadge(selectedMessage) : 'Sin planificar' }}</strong>
         <span>POSTERGADO PROYECTO</span><strong>{{ selectedMessage.postergado_por_proyecto || 'No' }}</strong>
+      </div>
+      <div class="thread-history-box" *ngIf="selectedMessage.thread_messages && selectedMessage.thread_messages.length > 1">
+        <p class="eyebrow">HISTORIAL DEL HILO ({{ selectedMessage.thread_messages.length }} CORREOS CONSOLIDADOS · CLIC PARA ELEGIR REMITENTE)</p>
+        <div class="thread-history-list">
+          <div
+            class="thread-history-item"
+            *ngFor="let tmsg of selectedMessage.thread_messages; let isFirst = first"
+            [style.border-color]="tmsg.remitente_email === selectedMessage.remitente_email && tmsg.received_at === selectedMessage.received_at ? '#2563eb' : ''"
+            [style.cursor]="'pointer'"
+            (click)="selectThreadMessage(tmsg)"
+          >
+            <div class="thread-history-top">
+              <strong>{{ tmsg.remitente_nombre || tmsg.remitente_email.split('@')[0] }} <span *ngIf="isFirst" style="font-size:10px;color:#2563eb;font-weight:700;">(Último recibido)</span></strong>
+              <time>{{ tmsg.received_at | date:'d MMM yyyy, HH:mm':'':'es' }}</time>
+            </div>
+            <div class="thread-history-sub">{{ tmsg.subject }}</div>
+            <div class="thread-history-meta">📁 {{ tmsg.carpeta_origen }} · {{ tmsg.remitente_email }}</div>
+          </div>
+        </div>
       </div>
       <div class="detail-placeholder"><span>✳</span><p>El contenido del mensaje permanece en Outlook. Desde allí puedes revisar el correo original y sus archivos.</p></div>
       <button type="button" class="button button-primary drawer-action" (click)="openPlanner(selectedMessage, $event)">Planificar esta solicitud <span aria-hidden="true">→</span></button>
@@ -514,16 +572,65 @@
   </div>
 
   <div class="modal-backdrop planner-backdrop" *ngIf="plannerMessage" (click)="plannerMessage = null">
-    <section class="planner-modal" role="dialog" aria-modal="true" aria-label="Planificar solicitud" (click)="$event.stopPropagation()">
+    <section class="planner-modal" role="dialog" aria-modal="true" aria-label="Planificar o postergar solicitud" (click)="$event.stopPropagation()">
       <button type="button" class="drawer-close" aria-label="Cerrar planificación" (click)="plannerMessage = null">×</button>
-      <p class="eyebrow">NUEVA PLANIFICACIÓN · CUPO MÁXIMO {{ maxPerWeek }} POR SEMANA</p>
-      <h2>Reserva una semana.</h2>
-      <p class="planner-subtitle">Se agendará en Outlook y se agregará al formato Excel semanal de Helpdesk.</p>
-      <div class="planner-message"><span class="planner-message-icon">↗</span><span><strong>{{ plannerMessage.subject }}</strong><small>{{ plannerMessage.remitente_email }}</small></span></div>
-      <div class="week-selector-fields">
+      <p class="eyebrow">GESTIÓN DE SOLICITUD · SEMANA O POSTERGACIÓN</p>
+      <h2>{{ plannerIsPostponed ? 'Postergar solicitud y avisar al usuario.' : 'Reserva una semana.' }}</h2>
+      <p class="planner-subtitle">
+        {{ plannerIsPostponed ? 'Libera el cupo semanal, registra el motivo y envíale un aviso directo al usuario por Outlook.' : 'Se agendará en Outlook (máx. ' + maxPerWeek + ' por semana) y se agregará al formato Excel Helpdesk.' }}
+      </p>
+
+      <!-- Selector rápido entre Asignar Semana y Postergado -->
+      <div class="planner-mode-tabs">
+        <button
+          type="button"
+          class="planner-mode-tab"
+          [class.active]="!plannerIsPostponed"
+          (click)="setPlannerMode('week')"
+        >
+          📅 Asignar por Semana
+        </button>
+        <button
+          type="button"
+          class="planner-mode-tab mode-tab-postponed"
+          [class.active]="plannerIsPostponed"
+          (click)="setPlannerMode('postponed')"
+        >
+          ⏸ Postergado (Avisar al usuario)
+        </button>
+      </div>
+
+      <div class="planner-message"><span class="planner-message-icon">↗</span><span><strong>{{ plannerMessage.subject }}</strong><small>{{ plannerRecipientName ? plannerRecipientName + ' · ' : '' }}{{ plannerNotifyRecipient || plannerMessage.remitente_email }}</small></span></div>
+
+      <!-- Campos para cambiar el Usuario / Correo Solicitante (por ej. cuando el correo fue reenviado RV:) -->
+      <div class="excel-mail-row-2col" style="margin-bottom: 10px;">
         <label class="timezone-field">
-          Seleccionar semana del año (máx. {{ maxPerWeek }} solicitudes)
+          Correo del usuario solicitante (Destinatario)
+          <input
+            type="text"
+            [ngModel]="plannerNotifyRecipient"
+            (ngModelChange)="onRecipientEmailChange($event)"
+            placeholder="ej: rosibel.jaramillo@empresa.com"
+            class="text-input-field"
+          />
+        </label>
+        <label class="timezone-field">
+          Nombre del usuario (se refleja en Planificación y Excel)
+          <input
+            type="text"
+            [ngModel]="plannerRecipientName"
+            (ngModelChange)="onRecipientNameChange($event)"
+            placeholder="ej: Rosibel Jaramillo"
+            class="text-input-field"
+          />
+        </label>
+      </div>
+
+      <div class="week-selector-fields" *ngIf="!plannerIsPostponed">
+        <label class="timezone-field">
+          Seleccionar semana del año (máx. {{ maxPerWeek }} solicitudes) o Postergado
           <select [ngModel]="plannerWeek" (ngModelChange)="onWeekChange($event)">
+            <option value="POSTERGADO">⏸ POSTERGADO — En espera de semana (Notificar al usuario)</option>
             <option *ngFor="let wk of availableWeeks" [value]="wk.isoWeek">{{ formatWeekOptionLabel(wk) }}</option>
           </select>
         </label>
@@ -544,10 +651,108 @@
           <span>📅 Período Lunes a Viernes ({{ getWeekCount(plannerWeek, plannerMessage.id) }}/{{ maxPerWeek }} ocupados en esta semana):</span>
           <strong>Lun {{ formatShortDate(plannerStart) }} → Vie {{ formatShortDate(plannerEnd) }}</strong>
         </div>
+        <label class="timezone-field">Zona horaria<select [(ngModel)]="plannerTimezone"><option value="America/Guayaquil">Guayaquil / Quito · Ecuador</option><option value="America/Santiago">Santiago · Chile</option><option value="America/Bogota">Bogotá · Colombia</option><option value="America/Mexico_City">Ciudad de México</option><option value="UTC">UTC</option></select></label>
       </div>
-      <label class="timezone-field">Zona horaria<select [(ngModel)]="plannerTimezone"><option value="America/Guayaquil">Guayaquil / Quito · Ecuador</option><option value="America/Santiago">Santiago · Chile</option><option value="America/Bogota">Bogotá · Colombia</option><option value="America/Mexico_City">Ciudad de México</option><option value="UTC">UTC</option></select></label>
+
+      <!-- Panel cuando se elige POSTERGADO -->
+      <div class="week-selector-fields postponed-panel" *ngIf="plannerIsPostponed">
+        <label class="timezone-field">
+          Motivo de postergación / Nombre del proyecto prioritario (Columna B del Excel)
+          <input
+            type="text"
+            [(ngModel)]="plannerPostergado"
+            (ngModelChange)="refreshDefaultNotifyBody()"
+            placeholder="Ej: Sí — Prioridad Proyecto Institucional"
+            class="text-input-field"
+          />
+        </label>
+
+        <div class="notify-user-box">
+          <label class="notify-checkbox-row">
+            <input type="checkbox" [(ngModel)]="plannerNotifyUser" />
+            <strong>🔔 Hacerle saber al usuario solicitante por correo Outlook</strong>
+          </label>
+
+          <div class="notify-fields" *ngIf="plannerNotifyUser">
+            <label class="timezone-field">
+              Asunto del aviso
+              <input type="text" [(ngModel)]="plannerNotifySubject" class="text-input-field" />
+            </label>
+            <label class="timezone-field">
+              Mensaje para el usuario (se enviará con el formato y logo de Helpdesk)
+              <textarea [(ngModel)]="plannerNotifyBody" rows="4" class="text-area-field"></textarea>
+            </label>
+
+            <!-- Programación de horario para el aviso individual -->
+            <div class="schedule-delivery-box schedule-delivery-compact">
+              <div class="schedule-header-row">
+                <label class="notify-checkbox-row">
+                  <input type="checkbox" [(ngModel)]="plannerScheduleEnabled" />
+                  <span>🕒 <strong>Programar día y hora de envío</strong> (Retrasar entrega en Outlook)</span>
+                </label>
+                <div class="schedule-presets" *ngIf="plannerScheduleEnabled">
+                  <button type="button" class="schedule-preset-chip" (click)="applySchedulePreset('planner', 'nextMonday8am')">📅 Lunes 08:00</button>
+                  <button type="button" class="schedule-preset-chip" (click)="applySchedulePreset('planner', 'tomorrow8am')">🌅 Mañana 08:00</button>
+                  <button type="button" class="schedule-preset-chip" (click)="applySchedulePreset('planner', 'today5pm')">🌇 17:00</button>
+                </div>
+              </div>
+              <div class="schedule-picker-row" *ngIf="plannerScheduleEnabled">
+                <input type="datetime-local" [(ngModel)]="plannerScheduledAt" class="text-input-field schedule-datetime-input" />
+                <span class="schedule-live-pill" *ngIf="plannerScheduledAt">
+                  ⚡ Outlook lo entregará el <strong>{{ formatScheduledLabel(plannerScheduledAt) }}</strong>
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
       <p class="planner-error" *ngIf="errorMessage">{{ errorMessage }}</p>
-      <div class="planner-actions"><button type="button" class="button button-outline" (click)="plannerMessage = null">Cancelar</button><button type="button" class="button button-primary" [disabled]="planningBusy" (click)="savePlan()">{{ planningBusy ? 'Guardando…' : 'Confirmar Planificación' }} <span aria-hidden="true">→</span></button></div>
+
+      <div class="planner-actions" *ngIf="!plannerIsPostponed">
+        <button type="button" class="button button-outline" (click)="plannerMessage = null">Cancelar</button>
+        <button type="button" class="button button-primary" [disabled]="planningBusy" (click)="savePlan('none')">
+          {{ planningBusy ? 'Guardando…' : 'Confirmar Semana' }} <span aria-hidden="true">→</span>
+        </button>
+      </div>
+
+      <div class="planner-actions" *ngIf="plannerIsPostponed">
+        <button type="button" class="button button-outline" (click)="plannerMessage = null">Cancelar</button>
+        <button
+          type="button"
+          class="button button-outline"
+          *ngIf="!plannerNotifyUser"
+          [disabled]="planningBusy"
+          (click)="savePlan('none')"
+        >
+          {{ planningBusy ? 'Guardando…' : 'Guardar como Postergado' }}
+        </button>
+        <button
+          type="button"
+          class="button button-outline"
+          *ngIf="plannerNotifyUser"
+          [disabled]="planningBusy"
+          (click)="savePlan('display')"
+          title="Guarda como Postergado y abre el borrador en Outlook para que lo revises antes de enviar"
+        >
+          ✉ {{ plannerScheduleEnabled ? 'Abrir Borrador Programado' : 'Guardar y Abrir Borrador' }}
+        </button>
+        <button
+          type="button"
+          class="button button-primary"
+          *ngIf="plannerNotifyUser"
+          [disabled]="planningBusy"
+          (click)="savePlan('send')"
+        >
+          {{
+            planningBusy
+              ? 'Procesando…'
+              : plannerScheduleEnabled
+                ? '🕒 Guardar y Programar (' + formatScheduledLabel(plannerScheduledAt) + ')'
+                : '✓ Guardar y Avisar al Usuario Ahora'
+          }}
+        </button>
+      </div>
     </section>
   </div>
 
@@ -670,6 +875,61 @@
           Mensaje de introducción (se incluirá arriba de la tabla en el correo)
           <textarea [(ngModel)]="excelIntroText" rows="2" class="text-area-field"></textarea>
         </label>
+
+        <!-- PROGRAMACIÓN DE DÍA Y HORA DE ENVÍO (DeferredDeliveryTime en Outlook) -->
+        <div class="schedule-delivery-box">
+          <div class="schedule-header-row">
+            <div class="schedule-mode-switch">
+              <button
+                type="button"
+                class="schedule-mode-btn"
+                [class.active]="!excelScheduleEnabled"
+                (click)="excelScheduleEnabled = false"
+              >
+                ⚡ Enviar ahora mismo
+              </button>
+              <button
+                type="button"
+                class="schedule-mode-btn schedule-mode-btn-timed"
+                [class.active]="excelScheduleEnabled"
+                (click)="excelScheduleEnabled = true; !excelScheduledAt && applySchedulePreset('excel', 'nextMonday8am')"
+              >
+                🕒 Programar día y hora
+              </button>
+            </div>
+
+            <div class="schedule-presets" *ngIf="excelScheduleEnabled">
+              <span class="schedule-presets-label">Atajos rápidos:</span>
+              <button type="button" class="schedule-preset-chip" (click)="applySchedulePreset('excel', 'nextMonday8am')">
+                📅 Próx. Lunes 08:00 AM
+              </button>
+              <button type="button" class="schedule-preset-chip" (click)="applySchedulePreset('excel', 'tomorrow8am')">
+                🌅 Mañana 08:00 AM
+              </button>
+              <button type="button" class="schedule-preset-chip" (click)="applySchedulePreset('excel', 'today5pm')">
+                🌇 05:00 PM
+              </button>
+              <button type="button" class="schedule-preset-chip" (click)="applySchedulePreset('excel', 'in2Hours')">
+                ⏱ En 2 horas
+              </button>
+            </div>
+          </div>
+
+          <div class="schedule-picker-row" *ngIf="excelScheduleEnabled">
+            <label class="schedule-input-label">
+              <span>Fecha y hora exacta de salida:</span>
+              <input
+                type="datetime-local"
+                [(ngModel)]="excelScheduledAt"
+                class="text-input-field schedule-datetime-input"
+              />
+            </label>
+            <div class="schedule-live-pill" *ngIf="excelScheduledAt">
+              <span>🕒 Programado en Bandeja de salida de Outlook para:</span>
+              <strong>{{ formatScheduledLabel(excelScheduledAt) }}</strong>
+            </div>
+          </div>
+        </div>
       </div>
 
       <p class="planner-error" *ngIf="errorMessage">{{ errorMessage }}</p>
@@ -688,7 +948,7 @@
           (click)="approveAndSendExcel('display')"
           title="Abre la ventana de correo de Outlook con el Excel adjunto para que le des Enviar manualmente"
         >
-          ✉ Abrir Borrador en Outlook
+          ✉ {{ excelScheduleEnabled ? 'Abrir Borrador Programado' : 'Abrir Borrador en Outlook' }}
         </button>
         <button
           type="button"
@@ -696,7 +956,13 @@
           [disabled]="excelSendingBusy"
           (click)="approveAndSendExcel('send')"
         >
-          {{ excelSendingBusy ? 'Procesando envío…' : '✓ Aprobar y Enviar Ahora' }}
+          {{
+            excelSendingBusy
+              ? 'Procesando envío…'
+              : excelScheduleEnabled
+                ? '🕒 Aprobar y Programar Envío (' + formatScheduledLabel(excelScheduledAt) + ')'
+                : '✓ Aprobar y Enviar Ahora'
+          }}
         </button>
       </div>
     </section>

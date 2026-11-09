@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import smtplib
+import ssl
 import time
 import uuid
 from email.message import EmailMessage
@@ -53,7 +54,7 @@ class ZimbraSMTPService:
             results = self._send_batch(batch_id, subject=subject, body=body, recipients=recipients)
         except Exception as exc:  # pragma: no cover - defensive path
             batch["status"] = "failed"
-            batch["error"] = str(exc)
+            batch["error"] = "smtp_batch_failed"
             raise ZimbraSMTPError("zimbra_send_failed", batch_id=batch_id) from exc
 
         batch["status"] = "completed"
@@ -74,9 +75,9 @@ class ZimbraSMTPService:
                 self._send_message(recipient=recipient, subject=subject, body=body)
                 status = "sent"
                 error = None
-            except Exception as exc:  # pragma: no cover - simple framework for retries
+            except Exception:  # pragma: no cover - simple framework for retries
                 status = "failed"
-                error = str(exc)
+                error = "delivery_failed"
             results.append(
                 {
                     "recipient": recipient,
@@ -101,11 +102,12 @@ class ZimbraSMTPService:
         message["Subject"] = subject
         message.set_content(body)
 
+        tls_context = ssl.create_default_context()
         for attempt in range(1, self.settings.zimbra_retry_count + 1):
             try:
                 with smtplib.SMTP(self.settings.zimbra_host, self.settings.zimbra_port, timeout=30) as smtp:
                     if self.settings.zimbra_use_tls:
-                        smtp.starttls()
+                        smtp.starttls(context=tls_context)
                     if self.settings.zimbra_username and self.settings.zimbra_password:
                         smtp.login(
                             self.settings.zimbra_username,

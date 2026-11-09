@@ -20,6 +20,28 @@ class AssignmentPayload(BaseModel):
     subject: str = "Planificación semanal"
     body: str | None = None
     postergado_por_proyecto: str = "No"
+    recipient_email: str = ""
+    recipient_name: str = ""
+
+
+class PostponePayload(BaseModel):
+    message_id: str = Field(min_length=1)
+    subject: str = Field(min_length=1, max_length=255)
+    recipient_email: str = ""
+    recipient_name: str = ""
+    motivo_proyecto: str = "Sí — Prioridad de Proyecto"
+    notify_user: bool = False
+    notify_mode: Literal["send", "display"] = "display"
+    notify_subject: str = ""
+    notify_body: str = ""
+    scheduled_at: str | None = None
+    new_start_date: date | None = None
+    new_end_date: date | None = None
+
+
+class RemovePlanPayload(BaseModel):
+    message_id: str = Field(min_length=1)
+    subject: str = ""
 
 
 class ExcelPlanningRow(BaseModel):
@@ -45,6 +67,7 @@ class ExcelSendPayload(BaseModel):
     )
     filename: str = "Planificacion_Helpdesk.xlsx"
     mode: Literal["send", "display"] = "send"
+    scheduled_at: str | None = None
     rows: list[ExcelPlanningRow]
 
 
@@ -66,7 +89,7 @@ def sync_outlook_messages(
     request: Request,
     service: OutlookServiceDependency,
     access_token: Annotated[str, Depends(require_graph_access_token)],
-    limit: int = Query(default=100000, ge=1),
+    limit: int = Query(default=25, ge=1, le=1000000),
     folder: str | None = Query(default=None),
 ) -> dict[str, Any]:
     try:
@@ -96,7 +119,7 @@ def list_messages(
     folder: str | None = Query(default=None, alias="folder"),
     remitente: str | None = Query(default=None),
     page: int = Query(default=1, ge=1),
-    page_size: int = Query(default=100000, ge=1),
+    page_size: int = Query(default=100000, ge=1, le=1000000),
 ) -> dict[str, Any]:
     del access_token
     return service.list_messages(
@@ -135,6 +158,8 @@ def assign_week_plan(
             subject=payload.subject,
             body=payload.body,
             postergado_por_proyecto=payload.postergado_por_proyecto,
+            recipient_email=payload.recipient_email,
+            recipient_name=payload.recipient_name,
         )
     except OutlookGraphError as exc:
         status_code = status.HTTP_400_BAD_REQUEST
@@ -143,6 +168,46 @@ def assign_week_plan(
         elif exc.status_code == 503:
             status_code = status.HTTP_503_SERVICE_UNAVAILABLE
         raise HTTPException(status_code=status_code, detail=exc.message) from exc
+
+
+@router.post("/planificacion/postergar")
+def postpone_request_plan(
+    payload: PostponePayload,
+    service: OutlookServiceDependency,
+    access_token: Annotated[str, Depends(require_graph_access_token)],
+) -> dict[str, Any]:
+    del access_token
+    try:
+        return service.postpone_and_notify_message(
+            message_id=payload.message_id,
+            subject=payload.subject,
+            recipient_email=payload.recipient_email,
+            recipient_name=payload.recipient_name,
+            motivo_proyecto=payload.motivo_proyecto,
+            notify_user=payload.notify_user,
+            notify_mode=payload.notify_mode,
+            notify_subject=payload.notify_subject,
+            notify_body=payload.notify_body,
+            scheduled_at=payload.scheduled_at,
+            new_start_date=payload.new_start_date,
+            new_end_date=payload.new_end_date,
+        )
+    except OutlookGraphError as exc:
+        status_code = exc.status_code or status.HTTP_400_BAD_REQUEST
+        raise HTTPException(status_code=status_code, detail=exc.message) from exc
+
+
+@router.post("/planificacion/eliminar")
+def remove_request_plan(
+    payload: RemovePlanPayload,
+    service: OutlookServiceDependency,
+    access_token: Annotated[str, Depends(require_graph_access_token)],
+) -> dict[str, Any]:
+    del access_token
+    return service.remove_message_plan(
+        message_id=payload.message_id,
+        subject=payload.subject,
+    )
 
 
 @router.post("/planificacion/excel")
@@ -183,6 +248,7 @@ def send_planning_excel(
             rows=rows_dicts,
             filename=payload.filename,
             mode=payload.mode,
+            scheduled_at=payload.scheduled_at,
         )
     except OutlookGraphError as exc:
         status_code = exc.status_code or status.HTTP_400_BAD_REQUEST

@@ -1,6 +1,6 @@
-# Backend (FastAPI + Outlook MAPI / Graph + Excel Helpdesk + Zimbra)
+# Backend (FastAPI + Outlook MAPI / Graph + Excel Helpdesk)
 
-Backend de **Umbral Pro** construido con FastAPI. Soporta dos modos de operación con Outlook:
+Backend de **Umbral Pro — Gestión y Planificación Outlook** construido con FastAPI. Soporta dos modos de operación con Outlook:
 1. **`OUTLOOK_MODE=local` (Recomendado en Windows corporativo):** Se conecta directamente a la aplicación **Outlook Desktop** abierta en Windows mediante COM/MAPI (`pywin32`), sin requerir permisos de administrador en Microsoft Entra ID.
 2. **`OUTLOOK_MODE=graph`:** Utiliza OAuth 2.0 con Microsoft Graph y caché persistente cifrada con `Fernet`.
 
@@ -60,10 +60,7 @@ uvicorn app.main:app --reload
   - `POST /api/v1/planificacion/asignar` — Valida el cupo máximo de 4 solicitudes en la semana ISO seleccionada, agenda el evento en el calendario de Outlook local y guarda el campo `postergado_por_proyecto`.
   - `POST /api/v1/planificacion/excel` — Genera y descarga el archivo `.xlsx` con el logo proporcional de Helpdesk en `A1:B3` y las columnas `SEMANA | POSTERGADO POR PROYECTO | USUARIO | CORREO | ASUNTO`.
   - `POST /api/v1/planificacion/enviar-excel` — Adjunta el archivo `.xlsx` e inserta la tabla HTML con logo en un correo de Outlook para abrir el borrador (`mode="display"`) o enviarlo directamente tras la aprobación (`mode="send"`).
-  - `GET /api/v1/planificacion/envios` — Historial de lotes de planificación enviados.
-- **Reenvío Zimbra (Protegido por sesión):**
-  - `POST /api/v1/zimbra/reenvio-masivo`
-  - `GET /api/v1/zimbra/reenvio-masivo/{batch_id}`
+  - `GET /api/v1/planificacion/envios` — Historial de lotes de planificación enviados desde Outlook.
 
 ## Pruebas automatizadas
 

@@ -22,12 +22,75 @@
   --ink-secondary: #334155;    /* Asuntos de correo y subtítulos */
   --ink-muted: #64748B;        /* Fechas, carpetas y metadatos */
 
-  /* 4. Acento Zafiro Ejecutivo */
+  /* 4. Acento Principal */
   --brand-primary: #1D4ED8;
   --brand-gradient: linear-gradient(135deg, #1E40AF 0%, #2563EB 100%);
-  --brand-badge-bg: #EFF6FF;
-  --brand-badge-border: #BFDBFE;
-  --brand-badge-text: #1E40AF;
+
+  /* 4.1 Variables Independientes por Componente (Cambiar una NO afecta a las demás) */
+  /* Avatares de barra lateral y superior */
+  --workspace-avatar-bg: #EFF6FF;
+  --workspace-avatar-border: #BFDBFE;
+  --workspace-avatar-text: #1D4ED8;
+
+  --profile-avatar-bg: #EFF6FF;
+  --profile-avatar-border: #BFDBFE;
+  --profile-avatar-text: #1D4ED8;
+
+  --top-avatar-bg: #EFF6FF;
+  --top-avatar-border: #BFDBFE;
+  --top-avatar-text: #1D4ED8;
+
+  /* Contadores del menú lateral (Bandeja vs Planificación) */
+  --nav-count-inbox-bg: #EFF6FF;
+  --nav-count-inbox-border: #BFDBFE;
+  --nav-count-inbox-text: #1D4ED8;
+
+  --nav-count-planning-bg: #EFF6FF;
+  --nav-count-planning-border: #BFDBFE;
+  --nav-count-planning-text: #1D4ED8;
+
+  /* Iconos de las 3 Tarjetas KPI superiores (independientes entre sí) */
+  --kpi-threads-icon-bg: #EFF6FF;
+  --kpi-threads-icon-border: #BFDBFE;
+  --kpi-threads-icon-text: #1D4ED8;
+
+  --kpi-alerts-icon-bg: rgba(244, 63, 94, 0.10);
+  --kpi-alerts-icon-border: rgba(244, 63, 94, 0.28);
+  --kpi-alerts-icon-text: #E11D48;
+
+  --kpi-planned-icon-bg: rgba(16, 185, 129, 0.10);
+  --kpi-planned-icon-border: rgba(16, 185, 129, 0.28);
+  --kpi-planned-icon-text: #059669;
+
+  /* Botón de filtro "Hilos agrupados" activo */
+  --thread-toggle-active-bg: #EFF6FF;
+  --thread-toggle-active-border: #BFDBFE;
+  --thread-toggle-active-text: #1D4ED8;
+
+  /* Avatar circular del remitente en la tabla */
+  --sender-avatar-bg: #EFF6FF;
+  --sender-avatar-border: #BFDBFE;
+  --sender-avatar-text: #1D4ED8;
+
+  /* Etiqueta "💬 N en hilo" en la fila de correo */
+  --thread-badge-bg: #F1F5F9;
+  --thread-badge-border: #CBD5E1;
+  --thread-badge-text: #334155;
+
+  /* Etiqueta "📅 Sem. XX" en la fila de correo y planificación */
+  --planned-badge-bg: #EFF6FF;
+  --planned-badge-border: #072040;
+  --planned-badge-text: #2f1fe3;
+
+  /* Etiqueta "⏸ POSTERGADO" */
+  --status-warn-bg: #FEF3C7;
+  --status-warn-text: #B45309;
+  --status-warn-border: #F59E0B;
+
+  /* Recuadro de vista previa Lunes a Viernes dentro del modal */
+  --week-preview-bg: #EFF6FF;
+  --week-preview-border: #BFDBFE;
+  --week-preview-text: #1D4ED8;
 
   /* 5. Estados Semánticos para Automatización de Correos */
   --status-error-bg: rgba(244, 63, 94, 0.12);
@@ -60,9 +123,62 @@
   --ink-secondary: #CBD5E1;
   --ink-muted: #64748B;
   --brand-primary: #3B82F6;
-  --brand-badge-bg: rgba(59, 130, 246, 0.15);
-  --brand-badge-border: rgba(59, 130, 246, 0.30);
-  --brand-badge-text: #93C5FD;
+
+  --workspace-avatar-bg: rgba(59, 130, 246, 0.15);
+  --workspace-avatar-border: rgba(59, 130, 246, 0.30);
+  --workspace-avatar-text: #93C5FD;
+
+  --profile-avatar-bg: rgba(59, 130, 246, 0.15);
+  --profile-avatar-border: rgba(59, 130, 246, 0.30);
+  --profile-avatar-text: #93C5FD;
+
+  --top-avatar-bg: rgba(59, 130, 246, 0.15);
+  --top-avatar-border: rgba(59, 130, 246, 0.30);
+  --top-avatar-text: #93C5FD;
+
+  --nav-count-inbox-bg: rgba(59, 130, 246, 0.15);
+  --nav-count-inbox-border: rgba(59, 130, 246, 0.30);
+  --nav-count-inbox-text: #93C5FD;
+
+  --nav-count-planning-bg: rgba(59, 130, 246, 0.15);
+  --nav-count-planning-border: rgba(59, 130, 246, 0.30);
+  --nav-count-planning-text: #93C5FD;
+
+  --kpi-threads-icon-bg: rgba(59, 130, 246, 0.15);
+  --kpi-threads-icon-border: rgba(59, 130, 246, 0.30);
+  --kpi-threads-icon-text: #93C5FD;
+
+  --kpi-alerts-icon-bg: rgba(244, 63, 94, 0.15);
+  --kpi-alerts-icon-border: rgba(244, 63, 94, 0.35);
+  --kpi-alerts-icon-text: #FB7185;
+
+  --kpi-planned-icon-bg: rgba(16, 185, 129, 0.15);
+  --kpi-planned-icon-border: rgba(16, 185, 129, 0.35);
+  --kpi-planned-icon-text: #34D399;
+
+  --thread-toggle-active-bg: rgba(59, 130, 246, 0.15);
+  --thread-toggle-active-border: rgba(59, 130, 246, 0.30);
+  --thread-toggle-active-text: #93C5FD;
+
+  --sender-avatar-bg: rgba(59, 130, 246, 0.15);
+  --sender-avatar-border: rgba(59, 130, 246, 0.30);
+  --sender-avatar-text: #93C5FD;
+
+  --thread-badge-bg: rgba(148, 163, 184, 0.15);
+  --thread-badge-border: rgba(148, 163, 184, 0.30);
+  --thread-badge-text: #CBD5E1;
+
+  --planned-badge-bg: rgba(59, 130, 246, 0.15);
+  --planned-badge-border: rgba(59, 130, 246, 0.30);
+  --planned-badge-text: #93C5FD;
+
+  --status-warn-bg: rgba(245, 158, 11, 0.18);
+  --status-warn-text: #FBBF24;
+  --status-warn-border: rgba(245, 158, 11, 0.40);
+
+  --week-preview-bg: rgba(59, 130, 246, 0.15);
+  --week-preview-border: rgba(59, 130, 246, 0.30);
+  --week-preview-text: #93C5FD;
 }
 
 /* ==========================================================================
@@ -92,6 +208,15 @@
   background: #FFFFFF !important;
 }
 
+.brand-logo-icon {
+  width: 44px;
+  height: 44px;
+  object-fit: contain;
+  flex-shrink: 0;
+  display: block;
+  filter: drop-shadow(0 3px 6px rgba(30, 58, 138, 0.18));
+}
+
 .brand-copy strong {
   color: var(--ink-primary);
 }
@@ -112,12 +237,22 @@
   background: rgba(19, 28, 49, 0.75) !important;
 }
 
-.workspace-avatar,
-.profile-avatar,
+.workspace-avatar {
+  background: var(--workspace-avatar-bg) !important;
+  border: 1px solid var(--workspace-avatar-border);
+  color: var(--workspace-avatar-text) !important;
+}
+
+.profile-avatar {
+  background: var(--profile-avatar-bg) !important;
+  border: 1px solid var(--profile-avatar-border);
+  color: var(--profile-avatar-text) !important;
+}
+
 .top-avatar {
-  background: var(--brand-badge-bg) !important;
-  border: 1px solid var(--brand-badge-border);
-  color: var(--brand-badge-text) !important;
+  background: var(--top-avatar-bg) !important;
+  border: 1px solid var(--top-avatar-border);
+  color: var(--top-avatar-text) !important;
 }
 
 .nav-link {
@@ -142,10 +277,19 @@
 }
 
 .nav-count {
-  background: var(--brand-badge-bg) !important;
-  border: 1px solid var(--brand-badge-border);
-  color: var(--brand-badge-text) !important;
   font-variant-numeric: tabular-nums;
+}
+
+.nav-count-inbox {
+  background: var(--nav-count-inbox-bg) !important;
+  border: 1px solid var(--nav-count-inbox-border);
+  color: var(--nav-count-inbox-text) !important;
+}
+
+.nav-count-planning {
+  background: var(--nav-count-planning-bg) !important;
+  border: 1px solid var(--nav-count-planning-border);
+  color: var(--nav-count-planning-text) !important;
 }
 
 /* Capa 2: Lienzo (#F4F7FB) */
@@ -215,12 +359,27 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Contenedor de Iconos (Duotono con borde fino) */
+/* Contenedores de Iconos KPI (Cada tarjeta con su propia clase independiente) */
 .icon-box {
-  background: var(--brand-badge-bg) !important;
-  border: 1px solid var(--brand-badge-border) !important;
-  color: var(--brand-badge-text) !important;
   border-radius: 8px !important;
+}
+
+.kpi-icon-threads {
+  background: var(--kpi-threads-icon-bg) !important;
+  border: 1px solid var(--kpi-threads-icon-border) !important;
+  color: var(--kpi-threads-icon-text) !important;
+}
+
+.kpi-icon-alerts {
+  background: var(--kpi-alerts-icon-bg) !important;
+  border: 1px solid var(--kpi-alerts-icon-border) !important;
+  color: var(--kpi-alerts-icon-text) !important;
+}
+
+.kpi-icon-planned {
+  background: var(--kpi-planned-icon-bg) !important;
+  border: 1px solid var(--kpi-planned-icon-border) !important;
+  color: var(--kpi-planned-icon-text) !important;
 }
 
 /* Botón Principal ("Sincronizar bandeja") */
@@ -319,9 +478,9 @@
 }
 
 .status-avatar-neutral {
-  background: var(--brand-badge-bg) !important;
-  color: var(--brand-badge-text) !important;
-  border: 1px solid var(--brand-badge-border);
+  background: var(--sender-avatar-bg) !important;
+  color: var(--sender-avatar-text) !important;
+  border: 1px solid var(--sender-avatar-border);
   font-weight: 700 !important;
 }
 
@@ -493,9 +652,9 @@
   align-items: center;
   padding: 2px 8px;
   border-radius: 999px;
-  background: var(--brand-badge-bg);
-  border: 1px solid var(--brand-badge-border);
-  color: var(--brand-badge-text);
+  background: var(--planned-badge-bg);
+  border: 1px solid var(--planned-badge-border);
+  color: var(--planned-badge-text);
   font-size: 10px;
   font-weight: 650;
   white-space: nowrap;
@@ -533,9 +692,9 @@
   gap: 4px;
   padding: 10px 14px;
   border-radius: 10px;
-  background: var(--brand-badge-bg);
-  border: 1px solid var(--brand-badge-border);
-  color: var(--brand-badge-text);
+  background: var(--week-preview-bg);
+  border: 1px solid var(--week-preview-border);
+  color: var(--week-preview-text);
 }
 
 .week-range-preview-label {
@@ -545,7 +704,7 @@
 }
 
 .week-range-preview-value {
-  color: var(--brand-badge-text);
+  color: var(--week-preview-text);
   font-size: 13px;
   font-weight: 700;
 }
@@ -856,6 +1015,317 @@
   flex-wrap: wrap;
   gap: 10px;
   margin-top: 12px;
+}
+
+/* Agrupación de Hilos de Conversación (Evita duplicados por categoría) */
+.thread-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-canvas);
+  color: var(--ink-secondary);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+
+.thread-toggle-btn.is-active {
+  background: var(--thread-toggle-active-bg);
+  border-color: var(--thread-toggle-active-border);
+  color: var(--thread-toggle-active-text);
+}
+
+.thread-toggle-btn:hover {
+  border-color: var(--border-focus);
+}
+
+.thread-count-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 7px;
+  margin-right: 6px;
+  border-radius: 999px;
+  background: var(--thread-badge-bg);
+  border: 1px solid var(--thread-badge-border);
+  color: var(--thread-badge-text);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.thread-history-box {
+  margin: 12px 0;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-hairline);
+}
+
+.thread-history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 210px;
+  overflow-y: auto;
+  margin-top: 8px;
+}
+
+.thread-history-item {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  font-size: 12px;
+}
+
+.thread-history-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink-primary);
+  margin-bottom: 2px;
+}
+
+.thread-history-top time {
+  font-size: 11px;
+  color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.thread-history-sub {
+  color: var(--ink-secondary);
+  font-weight: 500;
+  margin-bottom: 2px;
+}
+
+.thread-history-meta {
+  font-size: 11px;
+  color: var(--ink-muted);
+}
+
+/* Estado Postergado y Notificación al Usuario */
+.postponed-badge {
+  background: var(--status-warn-bg) !important;
+  color: var(--status-warn-text) !important;
+  border: 1px solid rgba(245, 158, 11, 0.38) !important;
+  font-weight: 700 !important;
+}
+
+.planner-mode-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 14px;
+  padding: 4px;
+  border-radius: 10px;
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-hairline);
+}
+
+.planner-mode-tab {
+  height: 36px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink-secondary);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.planner-mode-tab.active {
+  background: var(--bg-surface);
+  color: var(--brand-primary);
+  border-color: var(--border-hairline);
+  box-shadow: var(--shadow-card);
+}
+
+.planner-mode-tab.mode-tab-postponed.active {
+  background: var(--status-warn-bg);
+  color: var(--status-warn-text);
+  border-color: rgba(245, 158, 11, 0.35);
+}
+
+.notify-user-box {
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-hairline);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.notify-checkbox-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--ink-primary);
+  cursor: pointer;
+}
+
+.notify-checkbox-row input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--brand-primary);
+}
+
+.notify-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border-hairline);
+}
+
+/* =========================================================
+   8. PROGRAMACIÓN DE ENVÍO AUTOMÁTICO EN OUTLOOK (DÍA Y HORA)
+   ========================================================= */
+
+.schedule-delivery-box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: #ffffff;
+  border: 1px solid var(--border-hairline);
+}
+
+.schedule-delivery-compact {
+  background: var(--bg-surface);
+  padding: 10px 12px;
+}
+
+.schedule-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.schedule-mode-switch {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 8px;
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-hairline);
+  gap: 4px;
+}
+
+.schedule-mode-btn {
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.schedule-mode-btn.active {
+  background: var(--bg-surface);
+  color: var(--brand-primary);
+  border-color: var(--border-hairline);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
+}
+
+.schedule-mode-btn-timed.active {
+  background: #EFF6FF;
+  color: #1D4ED8;
+  border-color: #BFDBFE;
+}
+
+.schedule-presets {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.schedule-presets-label {
+  font-size: 11px;
+  color: var(--ink-muted);
+  font-weight: 600;
+  margin-right: 2px;
+}
+
+.schedule-preset-chip {
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid #BFDBFE;
+  background: #F8FAFC;
+  color: #1E40AF;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.schedule-preset-chip:hover {
+  background: #EFF6FF;
+  border-color: #60A5FA;
+  transform: translateY(-1px);
+}
+
+.schedule-picker-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border-hairline);
+}
+
+.schedule-input-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-secondary);
+}
+
+.schedule-datetime-input {
+  width: auto !important;
+  min-width: 205px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.schedule-live-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: #EFF6FF;
+  border: 1px solid #BFDBFE;
+  color: #1E40AF;
+  font-size: 12px;
+}
+
+.batch-scheduled-tag {
+  background: #EFF6FF !important;
+  border: 1px solid #93C5FD !important;
+  color: #1D4ED8 !important;
+  font-weight: 650 !important;
 }
 
 @media (max-width: 1100px) {

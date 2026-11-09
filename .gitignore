@@ -62,8 +62,12 @@ yarn-debug.log*
 yarn-error.log*
 
 # ==========================================================================
-# ARCHIVOS TEMPORALES Y SISTEMA OPERATIVO
+# ARCHIVOS TEMPORALES, OFIMÁTICA Y SISTEMA OPERATIVO
 # ==========================================================================
+*.docx
+~$*.docx
+*.xlsx
+~$*.xlsx
 *.log
 *.tmp
 .tmp/

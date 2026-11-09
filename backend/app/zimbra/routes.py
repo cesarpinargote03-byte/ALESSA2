@@ -18,10 +18,10 @@ _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
 class BatchRequest(BaseModel):
-    message_ids: list[str] = Field(min_length=1)
-    recipients: list[str] = Field(min_length=1)
+    message_ids: list[str] = Field(min_length=1, max_length=100)
+    recipients: list[str] = Field(min_length=1, max_length=100)
     subject: str = Field(min_length=1, max_length=255)
-    body: str = Field(min_length=1)
+    body: str = Field(min_length=1, max_length=50000)
 
     @field_validator("recipients")
     @classmethod

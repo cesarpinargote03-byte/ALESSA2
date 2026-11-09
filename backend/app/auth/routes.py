@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from typing import Annotated
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import RedirectResponse
@@ -9,6 +10,29 @@ from app.auth.service import AuthenticationError, MicrosoftAuthService
 from app.config import Settings
 
 router = APIRouter(prefix="/api/v1/auth", tags=["authentication"])
+
+_ALLOWED_LOCAL_HOSTS = {"localhost", "127.0.0.1"}
+_ALLOWED_LOCAL_PORTS = {8100, 4200}
+
+
+def _safe_redirect_url(referer: str, fallback: str) -> str:
+    """Validate that referer points strictly to a trusted local frontend origin."""
+    if not referer:
+        return fallback
+    try:
+        parsed = urlsplit(referer)
+        scheme = parsed.scheme
+        hostname = parsed.hostname
+        port = parsed.port
+    except ValueError:
+        return fallback
+    if (
+        scheme in {"http", "https"}
+        and hostname in _ALLOWED_LOCAL_HOSTS
+        and port in _ALLOWED_LOCAL_PORTS
+    ):
+        return f"{scheme}://{hostname}:{port}/"
+    return fallback
 
 
 def get_auth_service(request: Request) -> MicrosoftAuthService:
@@ -60,8 +84,10 @@ def login(
 
         request.session.clear()
         request.session["account_id"] = account_id
+        referer = request.headers.get("referer", "")
+        redirect_target = _safe_redirect_url(referer, settings.frontend_redirect_url)
         return RedirectResponse(
-            settings.frontend_redirect_url,
+            redirect_target,
             status_code=status.HTTP_303_SEE_OTHER,
         )
 

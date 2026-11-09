@@ -15,6 +15,7 @@ from app.main import create_app
 
 def make_settings(tmp_path: Path) -> Settings:
     return Settings(
+        outlook_mode="graph",
         microsoft_client_id="test-client",
         microsoft_client_secret="test-client-secret",
         microsoft_admin_email="admin@example.com",
@@ -641,3 +642,65 @@ def test_local_outlook_mode_syncs_all_folders_categories_and_years(
     assert by_subcat.status_code == 200
     assert by_subcat.json()["count"] == 1
     assert by_subcat.json()["items"][0]["id"] == "local-1"
+
+
+def test_security_hardening_headers_redirect_and_excel_formula_sanitization(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify SEC-01 (Open Redirect protection), SEC-02 (Excel formula neutralization) and SEC-04 (HTTP headers)."""
+    import io
+    import zipfile
+    from app.outlook.service import OutlookGraphService
+
+    settings = Settings(
+        outlook_mode="local",
+        microsoft_admin_email="admin@empresa.com",
+        token_cache_encryption_key=Fernet.generate_key().decode("ascii"),
+        token_cache_path=tmp_path / "tokens.bin",
+        session_secret_key="test-only-session-secret-key-at-least-32",
+        frontend_redirect_url="http://localhost:8100/",
+    )
+    auth_service = MicrosoftAuthService(settings)
+    monkeypatch.setattr(
+        auth_service,
+        "authenticate_local_outlook",
+        lambda: "local:admin@empresa.com",
+    )
+
+    client = TestClient(create_app(settings, auth_service))
+
+    # SEC-01: Malicious referer spoofing localhost prefix must fall back to safe frontend_redirect_url
+    spoofed_resp = client.get(
+        "/api/v1/auth/login",
+        headers={"referer": "http://localhost:8000.attacker.evil/phish"},
+        follow_redirects=False,
+    )
+    assert spoofed_resp.status_code == 303
+    assert spoofed_resp.headers["location"] == "http://localhost:8100/"
+
+    # SEC-04: Security headers on API responses
+    status_resp = client.get("/api/v1/auth/status")
+    assert status_resp.headers.get("x-content-type-options") == "nosniff"
+    assert status_resp.headers.get("x-frame-options") == "DENY"
+    assert status_resp.headers.get("cache-control") == "no-store"
+
+    # SEC-02: Excel formula injection neutralization
+    xlsx_bytes = OutlookGraphService.build_planning_excel_bytes(
+        [
+            {
+                "semana": "Sem. 44",
+                "postergado_por_proyecto": "No",
+                "usuario": "=CMD|' /C calc'!A0",
+                "correo": "+riesgo@empresa.com",
+                "asunto": "@SUM(1+1)",
+            }
+        ]
+    )
+    with zipfile.ZipFile(io.BytesIO(xlsx_bytes), "r") as zf:
+        import html as _html
+        sheet_xml = _html.unescape(zf.read("xl/worksheets/sheet1.xml").decode("utf-8"))
+    assert "'=CMD|" in sheet_xml
+    assert "'+riesgo@empresa.com" in sheet_xml
+    assert "'@SUM(1+1)" in sheet_xml
+
