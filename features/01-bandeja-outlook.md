@@ -11,10 +11,11 @@ Como administrador único, quiero visualizar todos los correos de mis bandejas y
 ## Criterios de aceptación implementados
 
 - **Lectura completa de carpetas y subcarpetas:** En modo local MAPI (`OUTLOOK_MODE=local`), el backend recorre recursivamente todas las carpetas de correo usando `Folder.GetTable().GetArray()` y extrae la dirección SMTP del remitente desde `PR_SENDER_SMTP_ADDRESS` sin llamadas lentas a Active Directory.
-- **Consolidación inteligente de hilos de conversación (`groupByThread`):**
-  - Los correos pertenecientes a un mismo hilo (`RE:`, `RV:`, `FW:`, `ENC:`) se agrupan bajo su tema limpio (`conversation_topic`) mostrando el **último correo entrante del hilo** (remitente y fecha de recepción más reciente, excluyendo *Elementos enviados*).
+- **Consolidación inteligente y multianual de hilos de conversación (`groupByThread`):**
+  - Los correos pertenecientes a un mismo hilo (`RE:`, `RV:`, `FW:`, `ENC:`) se agrupan bajo su tema limpio normalizado (`conversation_topic`) sin fragmentarse aunque el hilo cruce de año fiscal (`2025` → `2026`), mostrando siempre el **último correo entrante de `Bandeja de entrada`** (remitente y fecha de recepción más reciente, excluyendo *Elementos enviados*).
+  - El buscador limpia automáticamente prefijos `RE:`, `RV:` y `FW:` del texto buscado e inspecciona todos los mensajes consolidados en `thread_messages`, garantizando que al pegar un asunto con `RE:` se encuentre siempre el hilo encabezado por el correo más reciente.
   - Las categorías de Outlook asignadas a cualquier mensaje del hilo se unifican en la solicitud consolidada junto con la insignia **`💬 N en hilo`**.
-  - El panel lateral de detalle muestra el historial completo de mensajes del hilo ordenados del más reciente al más antiguo y permite seleccionar cualquier correo del hilo como remitente activo.
+  - El panel lateral **DETALLE DE SOLICITUD — OUTLOOK** muestra el historial completo de mensajes del hilo ordenados del más reciente al más antiguo, permite seleccionar cualquier correo del hilo como remitente activo y concentra en su parte inferior las acciones bien alineadas de planificación, transición de etapa y retiro (`🗑 Quitar de semana o postergación`).
 - **Contador real sin tope fijo:** El contador refleja el total real de hilos y correos sincronizados y se incrementa conforme ingresan nuevos mensajes.
 - **Triaje Visual Semántico en 0.5 segundos:**
   - Los correos de caída o fallo (`Failure`, `Error`, `Caída`, `Cierre inesperado`, `Down`) muestran borde izquierdo rojo coral (`#F43F5E`) e icono de alerta `!`.

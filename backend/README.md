@@ -55,12 +55,17 @@ uvicorn app.main:app --reload
   - `POST /api/v1/outlook/sync` — Sincroniza todas las carpetas y subcarpetas de todos los buzones de Outlook a alta velocidad (`GetTable().GetArray()`).
   - `GET /api/v1/outlook/filtros` — Resumen de carpetas, categorías y años fiscales disponibles.
   - `GET /api/v1/correos` — Lista de correos con filtros combinables (`categoria`, `ano`, `folder`, `remitente`, `page`, `page_size`) sin tope fijo.
-- **Planificación Semanal (Cupo máx. 4 por semana) y Excel Helpdesk:**
-  - `GET /api/v1/planificacion` — Lista las solicitudes planificadas.
-  - `POST /api/v1/planificacion/asignar` — Valida el cupo máximo de 4 solicitudes en la semana ISO seleccionada, agenda el evento en el calendario de Outlook local y guarda el campo `postergado_por_proyecto`.
-  - `POST /api/v1/planificacion/excel` — Genera y descarga el archivo `.xlsx` con el logo proporcional de Helpdesk en `A1:B3` y las columnas `SEMANA | POSTERGADO POR PROYECTO | USUARIO | CORREO | ASUNTO`.
-  - `POST /api/v1/planificacion/enviar-excel` — Adjunta el archivo `.xlsx` e inserta la tabla HTML con logo en un correo de Outlook para abrir el borrador (`mode="display"`) o enviarlo directamente tras la aprobación (`mode="send"`).
-  - `GET /api/v1/planificacion/envios` — Historial de lotes de planificación enviados desde Outlook.
+- **Planificación Semanal (Cupo máx. 4 por semana), Ciclo de Vida por Etapas y Excel Helpdesk:**
+  - `GET /api/v1/planificacion` — Lista las solicitudes planificadas, postergadas y en seguimiento por etapa (`planificacion`, `caida`, `desarrollo`, `produccion`).
+  - `POST /api/v1/planificacion/asignar` — Valida el cupo máximo de 4 solicitudes activas en la semana ISO seleccionada, agenda el evento en el calendario de Outlook local y guarda el campo `postergado_por_proyecto`.
+  - `POST /api/v1/planificacion/postergar` — Marca una solicitud como `Postergado`, libera su cupo semanal y opcionalmente envía o programa un aviso individual al solicitante.
+  - `POST /api/v1/planificacion/cambiar-etapa` — Cambia una o varias solicitudes entre `planificacion`, `caida`, `desarrollo` y `produccion` (con o sin envío de correo) y registra los timestamps en `historial_etapas`.
+  - `POST /api/v1/planificacion/eliminar` — Retira una solicitud de la semana planificada o de la postergación.
+  - `POST /api/v1/planificacion/excel` — Sanitiza `filename` y genera/descarga el archivo `.xlsx` con el logo proporcional de Helpdesk en `A1:B3` y las columnas `SEMANA | POSTERGADO POR PROYECTO | USUARIO | CORREO | ASUNTO`.
+  - `POST /api/v1/planificacion/enviar-excel` — Adjunta el archivo `.xlsx` e inserta la tabla HTML con logo en un correo de Outlook para abrir el borrador (`mode="display"`), enviarlo al instante (`mode="send"`) o programarlo (`scheduled_at` vía `umbral-outlook-scheduler`), actualizando opcionalmente la etapa (`mark_stage`).
+  - `GET /api/v1/planificacion/envios` — Historial de lotes de planificación enviados o programados desde Outlook.
+  - `POST /api/v1/planificacion/envios/{batch_id}/enviar-ahora` — Despacha inmediatamente un lote programado o previo por Outlook COM.
+  - `POST /api/v1/planificacion/envios/{batch_id}/cancelar` — Cancela un lote programado y limpia cualquier borrador pendiente en la Bandeja de salida de Outlook.
 
 ## Pruebas automatizadas
 
