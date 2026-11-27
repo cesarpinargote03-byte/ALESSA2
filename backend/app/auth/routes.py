@@ -109,6 +109,11 @@ def login_local(
     auth_service: AuthServiceDependency,
     settings: SettingsDependency,
 ) -> dict[str, str | bool]:
+    if settings.outlook_mode != "local":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="local_mode_disabled",
+        )
     try:
         account_id = auth_service.authenticate_local_outlook()
     except AuthenticationError as exc:

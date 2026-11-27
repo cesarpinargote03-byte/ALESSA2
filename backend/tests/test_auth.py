@@ -704,3 +704,116 @@ def test_security_hardening_headers_redirect_and_excel_formula_sanitization(
     assert "'+riesgo@empresa.com" in sheet_xml
     assert "'@SUM(1+1)" in sheet_xml
 
+
+def test_security_audit_run1_regressions(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify fixes for the 5 backend findings from security-audit run-1."""
+    from app.outlook.service import OutlookGraphService
+
+    # 1. In graph mode, POST /api/v1/auth/login-local is rejected (403) and local: tokens are rejected
+    graph_settings = make_settings(tmp_path)
+    graph_auth = MicrosoftAuthService(graph_settings)
+    graph_client = TestClient(create_app(graph_settings, graph_auth))
+
+    login_local_resp = graph_client.post("/api/v1/auth/login-local")
+    assert login_local_resp.status_code == 403
+    assert login_local_resp.json()["detail"] == "local_mode_disabled"
+    assert graph_auth.acquire_graph_access_token("local:admin@example.com") is None
+
+    # 2. Content-Disposition filename sanitization on /api/v1/planificacion/excel
+    local_settings = Settings(
+        outlook_mode="local",
+        microsoft_admin_email="admin@empresa.com",
+        token_cache_encryption_key=Fernet.generate_key().decode("ascii"),
+        token_cache_path=tmp_path / "tokens_local.bin",
+        session_secret_key="test-only-session-secret-key-at-least-32",
+    )
+    local_auth = MicrosoftAuthService(local_settings)
+    monkeypatch.setattr(local_auth, "authenticate_local_outlook", lambda: "local:admin@empresa.com")
+    local_client = TestClient(create_app(local_settings, local_auth))
+    assert local_client.post("/api/v1/auth/login-local").status_code == 200
+
+    excel_resp = local_client.post(
+        "/api/v1/planificacion/excel",
+        json={
+            "filename": '../../test"; filename*="UTF-8\'\'injected.xlsx',
+            "rows": [
+                {
+                    "semana": "Sem. 45",
+                    "postergado_por_proyecto": "No",
+                    "usuario": "Usuario",
+                    "correo": "user@empresa.com",
+                    "asunto": "Prueba",
+                }
+            ],
+        },
+    )
+    assert excel_resp.status_code == 200
+    cd_header = excel_resp.headers.get("content-disposition", "")
+    assert 'filename="test___filename___UTF-8__injected.xlsx"' in cd_header
+    assert ".." not in cd_header
+
+    # 3. Path traversal stripped by _sanitize_excel_filename
+    assert (
+        OutlookGraphService._sanitize_excel_filename(r"..\..\Windows\Temp\evil.xlsx")
+        == "evil.xlsx"
+    )
+
+    # 4. Production CORS excludes hardcoded http://localhost:4200
+    prod_settings = Settings(
+        app_env="production",
+        cookie_secure=True,
+        outlook_mode="graph",
+        microsoft_client_id="test-client",
+        microsoft_client_secret="test-client-secret",
+        microsoft_admin_email="admin@example.com",
+        microsoft_redirect_uri="https://app.example.com/api/v1/auth/callback",
+        frontend_origin="https://app.example.com",
+        frontend_redirect_url="https://app.example.com/",
+        token_cache_encryption_key=Fernet.generate_key().decode("ascii"),
+        token_cache_path=tmp_path / "tokens_prod.bin",
+        session_secret_key="test-only-session-secret-key-at-least-32",
+    )
+    prod_client = TestClient(create_app(prod_settings, MicrosoftAuthService(prod_settings)))
+    preflight = prod_client.options(
+        "/api/v1/auth/status",
+        headers={
+            "Origin": "http://localhost:4200",
+            "Access-Control-Request-Method": "GET",
+        },
+    )
+    assert preflight.headers.get("access-control-allow-origin") != "http://localhost:4200"
+
+    # 5. Stage lifecycle transition (/api/v1/planificacion/cambiar-etapa)
+    stage_resp = local_client.post(
+        "/api/v1/planificacion/cambiar-etapa",
+        json={
+            "message_ids": ["msg-stage-1"],
+            "items": [
+                {
+                    "message_id": "msg-stage-1",
+                    "subject": "Ajuste reporte ventas SAP",
+                    "semana": "Sem. 45",
+                    "semana_iso": "2025-W01",
+                    "semana_planificada_inicio": "2025-01-01",
+                    "semana_planificada_fin": "2025-01-05",
+                    "usuario": "Fausto Peralta",
+                    "correo": "fperalta@empresa.com",
+                    "postergado_por_proyecto": "No",
+                }
+            ],
+            "nueva_etapa": "desarrollo",
+            "notify_users": False,
+        },
+    )
+    assert stage_resp.status_code == 200
+    stage_data = stage_resp.json()
+    assert stage_data["nueva_etapa"] == "desarrollo"
+    assert stage_data["items"][0]["etapa"] == "desarrollo"
+    assert stage_data["items"][0]["es_semana_caida"] is False
+    assert stage_data["items"][0]["historial_etapas"]["desarrollo_at"] is not None
+
+
+

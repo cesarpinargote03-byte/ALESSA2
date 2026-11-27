@@ -250,10 +250,10 @@
                     <time class="received-date">{{ message.received_at | date:'d MMM, HH:mm':'':'es' }}</time>
                   </td>
                   <td class="col-cell-actions row-actions">
-                    <button type="button" class="btn-plan-row row-action" aria-label="Planificar solicitud" title="Planificar" (click)="openPlanner(message, $event)">
+                    <button type="button" class="btn-plan-row row-action" aria-label="Planificar solicitud" title="Planificar o postergar" (click)="openPlanner(message, $event)">
                       <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="4.5" width="14" height="13" rx="2" /><path d="M6.5 2.5v4M13.5 2.5v4M3 8.5h14M7 12h2M11 12h2" /></svg>
                     </button>
-                    <button type="button" class="btn-detail-row row-more" aria-label="Ver detalles" title="Ver detalles" (click)="selectedMessage = message; $event.stopPropagation()">···</button>
+                    <button type="button" class="btn-detail-row row-more" aria-label="Ver detalles y acciones" title="Abrir Detalle de Solicitud y Acciones" (click)="selectedMessage = message; $event.stopPropagation()">···</button>
                   </td>
                 </tr>
                 <tr *ngIf="!pageMessages.length && !loading">
@@ -334,49 +334,195 @@
       <section class="view secondary-view" *ngIf="activeView === 'planning'">
         <div class="page-heading">
           <div>
-            <p class="eyebrow">CALENDARIO Y SEGUIMIENTO <span class="eyebrow-line"></span> CUPO MÁXIMO: {{ maxPerWeek }} POR SEMANA</p>
-            <h1>Planifica <em>por semana.</em></h1>
-            <p class="page-subtitle">Hasta {{ maxPerWeek }} solicitudes por semana. Previsualiza el formato Excel Helpdesk y aprueba su envío por correo.</p>
+            <p class="eyebrow">CALENDARIO Y CICLO DE VIDA <span class="eyebrow-line"></span> CUPO MÁXIMO: {{ maxPerWeek }} POR SEMANA</p>
+            <h1>Planifica y sigue <em>cada etapa.</em></h1>
+            <p class="page-subtitle">Controla el ciclo completo: Planificación → Semana Caída → En Desarrollo → En Producción, registrando cada etapa al enviar el correo de notificación.</p>
           </div>
           <div class="planning-header-actions">
-            <button type="button" class="button button-outline" *ngIf="plannedMessages.length" (click)="openExcelPreview()">
+            <button type="button" class="button button-outline" *ngIf="filteredPlannedMessages.length" (click)="openExcelPreview()">
               📋 Vista Previa Excel y Envío
             </button>
             <button type="button" class="button button-primary" (click)="setView('inbox')">Elegir otra solicitud <span aria-hidden="true">→</span></button>
           </div>
         </div>
 
+        <!-- PÍLDORAS DE ETAPA (PROGRESSIVE DISCLOSURE) -->
+        <div class="stage-tabs-bar" *ngIf="plannedMessages.length">
+          <button
+            type="button"
+            class="stage-tab-pill"
+            [class.active]="selectedStageTab === 'planificacion'"
+            (click)="setStageTab('planificacion')"
+          >
+            <span class="stage-tab-icon">📅</span>
+            <span>1. En Planificación</span>
+            <span class="stage-tab-count">{{ stagePlanificacionMessages.length }}</span>
+          </button>
+
+          <button
+            type="button"
+            class="stage-tab-pill stage-tab-caida"
+            [class.active]="selectedStageTab === 'caida'"
+            [class.has-alert]="stageCaidaMessages.length > 0"
+            (click)="setStageTab('caida')"
+          >
+            <span class="stage-tab-icon">⚠️</span>
+            <span>Semana Caída</span>
+            <span class="stage-tab-count">{{ stageCaidaMessages.length }}</span>
+          </button>
+
+          <button
+            type="button"
+            class="stage-tab-pill stage-tab-desarrollo"
+            [class.active]="selectedStageTab === 'desarrollo'"
+            (click)="setStageTab('desarrollo')"
+          >
+            <span class="stage-tab-icon">🛠️</span>
+            <span>2. En Desarrollo</span>
+            <span class="stage-tab-count">{{ stageDesarrolloMessages.length }}</span>
+          </button>
+
+          <button
+            type="button"
+            class="stage-tab-pill stage-tab-produccion"
+            [class.active]="selectedStageTab === 'produccion'"
+            (click)="setStageTab('produccion')"
+          >
+            <span class="stage-tab-icon">🚀</span>
+            <span>3. En Producción</span>
+            <span class="stage-tab-count">{{ stageProduccionMessages.length }}</span>
+          </button>
+        </div>
+
+        <!-- BANNER INTELIGENTE DE SEMANA CAÍDA -->
+        <div class="fallen-week-banner" *ngIf="stageCaidaMessages.length > 0 && selectedStageTab !== 'caida'">
+          <div class="fallen-banner-copy">
+            <strong>⚠️ Alerta de Semana Caída ({{ stageCaidaMessages.length }} solicitud{{ stageCaidaMessages.length === 1 ? '' : 'es' }}):</strong>
+            <span>Tienes solicitudes de semanas anteriores que aún no pasaron a Desarrollo o quedaron rezagadas.</span>
+          </div>
+          <div class="fallen-banner-actions">
+            <button
+              type="button"
+              class="button button-primary batch-send-now-btn"
+              (click)="quickTransitionStage(stageCaidaMessages, 'desarrollo', $event)"
+            >
+              🛠️ Pasar a En Desarrollo ({{ stageCaidaMessages.length }})
+            </button>
+            <button
+              type="button"
+              class="button button-outline batch-send-now-btn"
+              (click)="rolloverFallenToCurrentWeek(stageCaidaMessages, $event)"
+            >
+              ↪ Mover a Semana Actual
+            </button>
+            <button
+              type="button"
+              class="button button-outline batch-send-now-btn"
+              (click)="setStageTab('caida')"
+            >
+              Ver solo Semana Caída →
+            </button>
+          </div>
+        </div>
+
         <section class="inbox-panel" *ngIf="plannedMessages.length; else emptyPlanning">
           <div class="panel-heading planning-panel-heading">
             <div class="panel-title-group">
-              <h2>Solicitudes planificadas ({{ filteredPlannedMessages.length }})</h2>
-              <p>Máximo {{ maxPerWeek }} solicitudes por semana para envío en formato Excel Helpdesk.</p>
+              <h2 *ngIf="selectedStageTab === 'planificacion'">📅 En Planificación ({{ filteredPlannedMessages.length }})</h2>
+              <h2 *ngIf="selectedStageTab === 'caida'">⚠️ Solo Semana Caída ({{ filteredPlannedMessages.length }})</h2>
+              <h2 *ngIf="selectedStageTab === 'desarrollo'">🛠️ En Desarrollo ({{ filteredPlannedMessages.length }})</h2>
+              <h2 *ngIf="selectedStageTab === 'produccion'">🚀 En Producción ({{ filteredPlannedMessages.length }})</h2>
+              <p *ngIf="selectedStageTab === 'planificacion'">Elige la semana o marca las solicitudes elegibles para cambiarlas de estado (sin envío obligatorio) o enviar el correo Excel.</p>
+              <p *ngIf="selectedStageTab === 'caida'">Solicitudes de semanas anteriores que vencieron o se cayeron. Pásalas a Desarrollo con un clic (sin correo obligatorio) o reprográmalas.</p>
+              <p *ngIf="selectedStageTab === 'desarrollo'">Filtra por semana o selecciona las solicitudes elegibles para enviar el correo de Desarrollo o pasarlas a Producción cuando estén listas.</p>
+              <p *ngIf="selectedStageTab === 'produccion'">Filtra por semana o selecciona las solicitudes en Producción para enviar el correo de notificación o descargar el Excel.</p>
             </div>
             <div class="planning-toolbar">
-              <label class="select-wrap">
+              <!-- Selector de semana SIEMPRE disponible en todas las etapas -->
+              <label class="select-wrap" *ngIf="plannedWeeksSummary.length > 0">
                 <span class="sr-only">Filtrar por semana</span>
-                <select [(ngModel)]="selectedPlanningWeek">
-                  <option value="">Todas las semanas y postergados ({{ plannedMessages.length }})</option>
+                <select [ngModel]="selectedPlanningWeek" (ngModelChange)="onPlanningWeekFilterChange($event)">
+                  <option value="">Todas las semanas de esta etapa ({{ currentStageMessages.length }})</option>
                   <option *ngFor="let wk of plannedWeeksSummary" [value]="wk.isoWeek">
-                    {{ wk.isPostponed ? wk.label + ' (' + wk.count + ')' : wk.label + ' (' + wk.count + '/' + maxPerWeek + ' cupos)' }}
+                    {{
+                      wk.isPostponed
+                        ? wk.label + ' (' + wk.count + ')'
+                        : selectedStageTab === 'planificacion'
+                          ? wk.label + ' (' + wk.count + '/' + maxPerWeek + ' cupos)'
+                          : wk.label + ' (' + wk.count + ' solicitudes)'
+                    }}
                   </option>
                 </select>
                 <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m6 8 4 4 4-4" /></svg>
               </label>
-              <button type="button" class="button button-outline" (click)="downloadExcelFile()">
-                ⬇ Descargar Excel (.xlsx)
+
+              <!-- Botones de cambio de estado en lote (SIN obligar a enviar correo) -->
+              <button
+                type="button"
+                class="button button-outline"
+                *ngIf="(selectedStageTab === 'planificacion' || selectedStageTab === 'caida') && eligibleStageMessages.length"
+                [disabled]="stageTransitionBusy"
+                (click)="quickTransitionStage(eligibleStageMessages, 'desarrollo', $event)"
+              >
+                🛠️ Pasar a Desarrollo ({{ selectedVisibleCount > 0 ? selectedVisibleCount + ' elegidas' : eligibleStageMessages.length }})
               </button>
-              <button type="button" class="button button-primary" (click)="openExcelPreview()">
-                ✓ Visualizar y Aprobar Envío
+
+              <button
+                type="button"
+                class="button button-outline"
+                *ngIf="selectedStageTab === 'caida' && eligibleStageMessages.length"
+                [disabled]="stageTransitionBusy"
+                (click)="rolloverFallenToCurrentWeek(eligibleStageMessages, $event)"
+              >
+                ↪ Mover a Semana Actual ({{ selectedVisibleCount > 0 ? selectedVisibleCount + ' elegidas' : eligibleStageMessages.length }})
+              </button>
+
+              <button
+                type="button"
+                class="button button-outline"
+                *ngIf="selectedStageTab === 'desarrollo' && eligibleStageMessages.length"
+                [disabled]="stageTransitionBusy"
+                (click)="quickTransitionStage(eligibleStageMessages, 'produccion', $event)"
+              >
+                🚀 Pasar a Producción ({{ selectedVisibleCount > 0 ? selectedVisibleCount + ' elegidas' : eligibleStageMessages.length }})
+              </button>
+
+              <button
+                type="button"
+                class="button button-outline"
+                *ngIf="eligibleStageMessages.length"
+                (click)="downloadExcelFile()"
+              >
+                ⬇ Descargar Excel ({{ selectedVisibleCount > 0 ? selectedVisibleCount : eligibleStageMessages.length }})
+              </button>
+
+              <!-- Botón para enviar correo de la etapa/semana actual para las solicitudes elegidas -->
+              <button
+                type="button"
+                class="button button-primary"
+                *ngIf="eligibleStageMessages.length"
+                (click)="openStageNotificationModal(eligibleStageMessages, selectedStageTab, $event)"
+              >
+                ✉️ Enviar Correo de esta Etapa ({{ selectedVisibleCount > 0 ? selectedVisibleCount + ' elegidas' : eligibleStageMessages.length }})
               </button>
             </div>
           </div>
-          <div class="table-wrap">
+
+          <div class="table-wrap" *ngIf="filteredPlannedMessages.length; else emptyStageTab">
             <table class="mail-table">
               <thead>
                 <tr>
-                  <th class="col-head-sender">SEMANA</th>
-                  <th class="col-head-category">POSTERGADO POR PROYECTO</th>
+                  <th class="col-head-check">
+                    <input
+                      type="checkbox"
+                      class="stage-row-checkbox"
+                      [checked]="allVisiblePlanningSelected"
+                      title="Seleccionar o desmarcar todas las solicitudes de esta semana/vista"
+                      (click)="toggleSelectAllVisiblePlanning($event)"
+                    />
+                  </th>
+                  <th class="col-head-sender">SEMANA / ETAPA</th>
+                  <th class="col-head-category">ESTADO Y REGISTRO DE CORREO</th>
                   <th class="col-head-sender">USUARIO / CORREO</th>
                   <th class="col-head-subject">ASUNTO</th>
                   <th class="col-head-folder">CARPETA</th>
@@ -384,16 +530,66 @@
                 </tr>
               </thead>
               <tbody>
-                <tr class="mail-row planning-row" *ngFor="let item of filteredPlannedMessages; let idx = index" (click)="selectedMessage = item">
+                <tr
+                  class="mail-row planning-row"
+                  *ngFor="let item of filteredPlannedMessages; let idx = index"
+                  [class.planning-row-selected]="isPlanningItemSelected(item.id)"
+                  (click)="selectedMessage = item"
+                >
+                  <td class="col-cell-check" (click)="togglePlanningItemSelection(item.id, $event)">
+                    <input
+                      type="checkbox"
+                      class="stage-row-checkbox"
+                      [checked]="isPlanningItemSelected(item.id)"
+                      title="Elegir esta solicitud para cambio de estado o envío de correo"
+                      (click)="togglePlanningItemSelection(item.id, $event)"
+                    />
+                  </td>
                   <td class="col-cell-sender">
-                    <span class="planned-week-badge planning-week-badge" [class.postponed-badge]="item.semana_iso === 'POSTERGADO' || item.estado_planificacion === 'Postergado'" [class.planning-postponed-badge]="item.semana_iso === 'POSTERGADO' || item.estado_planificacion === 'Postergado'">
-                      {{ (item.semana_iso === 'POSTERGADO' || item.estado_planificacion === 'Postergado') ? '⏸ ' : '📅 ' }}{{ formatPlanBadge(item) }}
+                    <span
+                      class="planned-week-badge planning-week-badge"
+                      [class.postponed-badge]="item.semana_iso === 'POSTERGADO' || item.estado_planificacion === 'Postergado'"
+                      [class.planning-postponed-badge]="item.semana_iso === 'POSTERGADO' || item.estado_planificacion === 'Postergado'"
+                      [class.stage-badge-caida]="isFallenWeekItem(item)"
+                      [class.stage-badge-desarrollo]="item.etapa === 'desarrollo'"
+                      [class.stage-badge-produccion]="item.etapa === 'produccion'"
+                    >
+                      {{
+                        isFallenWeekItem(item)
+                          ? '⚠️ '
+                          : item.etapa === 'desarrollo'
+                            ? '🛠️ '
+                            : item.etapa === 'produccion'
+                              ? '🚀 '
+                              : item.semana_iso === 'POSTERGADO' || item.estado_planificacion === 'Postergado'
+                                ? '⏸ '
+                                : '📅 '
+                      }}{{ formatPlanBadge(item) }}
                     </span>
                   </td>
                   <td class="col-cell-category">
-                    <span class="category-tag planning-motivo-tag" [class.category-terra]="item.postergado_por_proyecto && item.postergado_por_proyecto !== 'No'">
-                      {{ item.postergado_por_proyecto || 'No' }}
-                    </span>
+                    <div class="stage-audit-box">
+                      <span
+                        class="category-tag planning-motivo-tag"
+                        [class.category-terra]="(item.postergado_por_proyecto && item.postergado_por_proyecto !== 'No') || isFallenWeekItem(item)"
+                        [class.stage-tag-dev]="item.etapa === 'desarrollo'"
+                        [class.stage-tag-prod]="item.etapa === 'produccion'"
+                      >
+                        {{
+                          item.etapa === 'desarrollo'
+                            ? '🛠️ En Desarrollo'
+                            : item.etapa === 'produccion'
+                              ? '🚀 En Producción'
+                              : isFallenWeekItem(item)
+                                ? '⚠️ Semana Caída (Sin ingreso a Des.)'
+                                : 'Postergado: ' + (item.postergado_por_proyecto || 'No')
+                        }}
+                      </span>
+                      <small class="stage-audit-meta" *ngIf="item.ultima_notificacion_at || item.historial_etapas?.desarrollo_at || item.historial_etapas?.produccion_at">
+                        ✉️ {{ formatStageTimestamp(item) }}
+                        <span *ngIf="item.ultimo_lote_notificacion"> · #{{ item.ultimo_lote_notificacion }}</span>
+                      </small>
+                    </div>
                   </td>
                   <td class="col-cell-sender">
                     <div class="sender-box">
@@ -416,26 +612,33 @@
                     <button
                       type="button"
                       class="btn-plan-row row-action"
-                      title="Cambiar entre Semana y Postergado / Notificar al usuario"
+                      title="Cambiar semana / Postergar"
                       (click)="openPlanner(item, $event)"
                     >
                       <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="4.5" width="14" height="13" rx="2" /><path d="M6.5 2.5v4M13.5 2.5v4M3 8.5h14M7 12h2M11 12h2" /></svg>
                     </button>
                     <button
                       type="button"
-                      class="btn-plan-row row-action"
-                      *ngIf="item.semana_iso !== 'POSTERGADO'"
-                      title="Marcar como Postergado y avisar al usuario"
-                      (click)="openPlanner(item, $event, true)"
+                      class="btn-detail-row row-more"
+                      title="Abrir Detalle de Solicitud y Acciones"
+                      (click)="selectedMessage = item; $event.stopPropagation()"
                     >
-                      ⏸
+                      ···
                     </button>
-                    <button type="button" class="btn-detail-row row-more" title="Quitar de planificación" (click)="unplanMessage(item, $event)">×</button>
                   </td>
                 </tr>
               </tbody>
             </table>
           </div>
+
+          <ng-template #emptyStageTab>
+            <div class="empty-stage-box">
+              <p *ngIf="selectedStageTab === 'caida'">🎉 <strong>No tienes ninguna Semana Caída.</strong> Todas las solicitudes de semanas anteriores ya pasaron a Desarrollo o fueron reprogramadas.</p>
+              <p *ngIf="selectedStageTab === 'planificacion'">📅 No hay solicitudes pendientes en Planificación para esta semana. Puedes revisar <strong>En Desarrollo</strong> o agregar nuevas desde la Bandeja.</p>
+              <p *ngIf="selectedStageTab === 'desarrollo'">🛠️ Aún no hay solicitudes marcadas <strong>En Desarrollo</strong>. Cuando apruebes y envíes el correo de una semana, aparecerán aquí.</p>
+              <p *ngIf="selectedStageTab === 'produccion'">🚀 Aún no hay solicitudes cerradas <strong>En Producción</strong>.</p>
+            </div>
+          </ng-template>
         </section>
 
         <ng-template #emptyPlanning>
@@ -474,6 +677,7 @@
                   <th class="col-head-sender">DESTINATARIOS</th>
                   <th class="col-head-category">SOLICITUDES</th>
                   <th class="col-head-category">ESTADO</th>
+                  <th class="col-head-actions"><span class="sr-only">Acciones</span></th>
                 </tr>
               </thead>
               <tbody>
@@ -512,6 +716,38 @@
                               : '✉ Borrador abierto'
                       }}
                     </span>
+                  </td>
+                  <td class="col-cell-actions row-actions">
+                    <button
+                      type="button"
+                      class="button button-primary batch-send-now-btn"
+                      *ngIf="batch.status === 'scheduled' || batch.status === 'draft_scheduled'"
+                      [disabled]="batchActionBusyId === batch.batch_id"
+                      title="Despachar inmediatamente por Outlook y limpiar cualquier borrador atascado"
+                      (click)="dispatchBatchNow(batch)"
+                    >
+                      {{ batchActionBusyId === batch.batch_id ? 'Enviando…' : '🚀 Enviar ahora' }}
+                    </button>
+                    <button
+                      type="button"
+                      class="button button-outline batch-send-now-btn"
+                      *ngIf="batch.status !== 'scheduled' && batch.status !== 'draft_scheduled'"
+                      [disabled]="batchActionBusyId === batch.batch_id"
+                      title="Reenviar este lote por Outlook ahora"
+                      (click)="dispatchBatchNow(batch)"
+                    >
+                      {{ batchActionBusyId === batch.batch_id ? 'Enviando…' : '↻ Reenviar' }}
+                    </button>
+                    <button
+                      type="button"
+                      class="btn-detail-row row-more"
+                      *ngIf="batch.status === 'scheduled' || batch.status === 'draft_scheduled'"
+                      [disabled]="batchActionBusyId === batch.batch_id"
+                      title="Cancelar envío programado"
+                      (click)="cancelScheduledBatch(batch)"
+                    >
+                      ×
+                    </button>
                   </td>
                 </tr>
               </tbody>
@@ -567,7 +803,83 @@
         </div>
       </div>
       <div class="detail-placeholder"><span>✳</span><p>El contenido del mensaje permanece en Outlook. Desde allí puedes revisar el correo original y sus archivos.</p></div>
-      <button type="button" class="button button-primary drawer-action" (click)="openPlanner(selectedMessage, $event)">Planificar esta solicitud <span aria-hidden="true">→</span></button>
+
+      <div class="drawer-actions-panel">
+        <button type="button" class="button button-primary drawer-action" (click)="openPlanner(selectedMessage, $event)">
+          📅 {{ selectedMessage.semana_planificada_inicio ? 'Cambiar semana o postergación' : 'Planificar esta solicitud' }} <span aria-hidden="true">→</span>
+        </button>
+
+        <ng-container *ngIf="selectedMessage.semana_planificada_inicio">
+          <p class="drawer-actions-label">ACCIONES DE ETAPA Y SEGUIMIENTO</p>
+          <div class="drawer-actions-grid">
+            <button
+              type="button"
+              class="button button-outline drawer-grid-btn"
+              *ngIf="selectedMessage.etapa !== 'desarrollo'"
+              [disabled]="stageTransitionBusy"
+              (click)="quickTransitionStage([selectedMessage], 'desarrollo', $event)"
+            >
+              🛠️ Pasar a Desarrollo
+            </button>
+
+            <button
+              type="button"
+              class="button button-outline drawer-grid-btn"
+              *ngIf="selectedMessage.etapa !== 'produccion'"
+              [disabled]="stageTransitionBusy"
+              (click)="quickTransitionStage([selectedMessage], 'produccion', $event)"
+            >
+              🚀 Pasar a Producción
+            </button>
+
+            <button
+              type="button"
+              class="button button-outline drawer-grid-btn"
+              *ngIf="!isFallenWeekItem(selectedMessage)"
+              [disabled]="stageTransitionBusy"
+              (click)="quickTransitionStage([selectedMessage], 'caida', $event)"
+            >
+              ⚠️ Marcar Semana Caída
+            </button>
+
+            <button
+              type="button"
+              class="button button-outline drawer-grid-btn"
+              *ngIf="isFallenWeekItem(selectedMessage)"
+              [disabled]="stageTransitionBusy"
+              (click)="rolloverFallenToCurrentWeek([selectedMessage], $event)"
+            >
+              ↪ Mover a Semana Actual
+            </button>
+
+            <button
+              type="button"
+              class="button button-outline drawer-grid-btn"
+              *ngIf="selectedMessage.etapa && selectedMessage.etapa !== 'planificacion'"
+              [disabled]="stageTransitionBusy"
+              (click)="quickTransitionStage([selectedMessage], 'planificacion', $event)"
+            >
+              📅 Volver a Planificación
+            </button>
+
+            <button
+              type="button"
+              class="button button-outline drawer-grid-btn"
+              (click)="openStageNotificationModal([selectedMessage], selectedMessage.etapa || 'planificacion', $event)"
+            >
+              ✉️ Enviar Correo de Etapa
+            </button>
+          </div>
+
+          <button
+            type="button"
+            class="button button-outline drawer-action btn-unplan-danger"
+            (click)="unplanMessage(selectedMessage, $event)"
+          >
+            🗑 Quitar de semana o postergación
+          </button>
+        </ng-container>
+      </div>
     </section>
   </div>
 
@@ -714,6 +1026,14 @@
         <button type="button" class="button button-primary" [disabled]="planningBusy" (click)="savePlan('none')">
           {{ planningBusy ? 'Guardando…' : 'Confirmar Semana' }} <span aria-hidden="true">→</span>
         </button>
+        <button
+          type="button"
+          class="button button-outline btn-unplan-danger"
+          *ngIf="plannerMessage.semana_planificada_inicio"
+          (click)="unplanMessage(plannerMessage, $event)"
+        >
+          🗑 Quitar de semana o postergación
+        </button>
       </div>
 
       <div class="planner-actions" *ngIf="plannerIsPostponed">
@@ -751,6 +1071,14 @@
                 ? '🕒 Guardar y Programar (' + formatScheduledLabel(plannerScheduledAt) + ')'
                 : '✓ Guardar y Avisar al Usuario Ahora'
           }}
+        </button>
+        <button
+          type="button"
+          class="button button-outline btn-unplan-danger"
+          *ngIf="plannerMessage.semana_planificada_inicio"
+          (click)="unplanMessage(plannerMessage, $event)"
+        >
+          🗑 Quitar de semana o postergación
         </button>
       </div>
     </section>
@@ -876,6 +1204,20 @@
           <textarea [(ngModel)]="excelIntroText" rows="2" class="text-area-field"></textarea>
         </label>
 
+        <!-- REGISTRO AUTOMÁTICO DE ETAPA AL ENVIAR EL CORREO -->
+        <div class="stage-register-box">
+          <label class="timezone-field">
+            <span>📌 Al enviar este correo de notificación, registrar solicitudes en la etapa:</span>
+            <select [(ngModel)]="excelTargetStage" class="text-input-field">
+              <option value="">Mantener etapa actual (Solo enviar cuadro de Planificación)</option>
+              <option value="planificacion">📅 1. En Planificación</option>
+              <option value="desarrollo">🛠️ 2. Pasar a EN DESARROLLO (Ocultar de Planificación activa)</option>
+              <option value="produccion">🚀 3. Pasar a EN PRODUCCIÓN (Cerrar ciclo)</option>
+              <option value="caida">⚠️ Marcar como Semana Caída / Rezagada</option>
+            </select>
+          </label>
+        </div>
+
         <!-- PROGRAMACIÓN DE DÍA Y HORA DE ENVÍO (DeferredDeliveryTime en Outlook) -->
         <div class="schedule-delivery-box">
           <div class="schedule-header-row">
@@ -925,7 +1267,7 @@
               />
             </label>
             <div class="schedule-live-pill" *ngIf="excelScheduledAt">
-              <span>🕒 Programado en Bandeja de salida de Outlook para:</span>
+              <span>🕒 Despacho automático por Outlook programado para:</span>
               <strong>{{ formatScheduledLabel(excelScheduledAt) }}</strong>
             </div>
           </div>

@@ -40,53 +40,64 @@ class MicrosoftAuthService:
                 raise AuthenticationError("local_outlook_unavailable") from exc
 
             matched_email: str | None = None
+            discovered_emails: list[str] = []
+            store_names: list[str] = []
+            current_user_candidates: list[str] = []
+
             try:
                 accounts = namespace.Accounts
                 account_count = int(accounts.Count)
-                discovered_emails: list[str] = []
                 for idx in range(1, account_count + 1):
                     account = accounts.Item(idx)
                     smtp = getattr(account, "SmtpAddress", None) or getattr(
                         account, "DisplayName", ""
                     )
                     if isinstance(smtp, str) and smtp.strip():
-                        discovered_emails.append(smtp.strip().casefold())
-                        if smtp.strip().casefold() == admin_email:
+                        normalized = smtp.strip().casefold()
+                        discovered_emails.append(normalized)
+                        if admin_email and normalized == admin_email:
                             matched_email = admin_email
                             break
-                # Also inspect Store display names (often the email address in Outlook)
-                store_names: list[str] = []
-                try:
-                    stores = namespace.Stores
-                    for idx in range(1, int(stores.Count) + 1):
-                        store_name = str(getattr(stores.Item(idx), "DisplayName", "")).strip()
-                        if store_name:
-                            store_names.append(store_name)
-                except Exception:
-                    pass
+            except Exception as exc:
+                raise AuthenticationError("local_outlook_accounts_unavailable") from exc
 
-                # If admin_email was left blank in .env, auto-detect the primary Outlook account
-                if not admin_email:
-                    if discovered_emails:
-                        matched_email = discovered_emails[0]
-                    elif store_names:
-                        matched_email = store_names[0]
-                    else:
-                        current_user = getattr(namespace, "CurrentUser", None)
-                        matched_email = (
-                            str(getattr(current_user, "Name", "") or "").strip()
-                            or "outlook-local"
-                        )
-                    self.settings.microsoft_admin_email = matched_email
-                elif matched_email is None and not discovered_emails:
-                    matched_email = admin_email
-                elif matched_email is None and discovered_emails:
-                    for store_name in store_names:
-                        if admin_email in store_name.casefold() or store_name.casefold() in admin_email:
+            try:
+                stores = namespace.Stores
+                for idx in range(1, int(stores.Count) + 1):
+                    store_name = str(getattr(stores.Item(idx), "DisplayName", "")).strip()
+                    if store_name:
+                        store_names.append(store_name)
+            except Exception:
+                pass
+
+            try:
+                current_user = getattr(namespace, "CurrentUser", None)
+                for attr in ("Address", "Name"):
+                    val = str(getattr(current_user, attr, "") or "").strip()
+                    if val:
+                        current_user_candidates.append(val)
+            except Exception:
+                pass
+
+            if not admin_email:
+                if discovered_emails:
+                    matched_email = discovered_emails[0]
+                elif store_names:
+                    matched_email = store_names[0].casefold()
+                elif current_user_candidates:
+                    matched_email = current_user_candidates[0].casefold()
+            elif matched_email is None:
+                for store_name in store_names:
+                    store_cf = store_name.casefold()
+                    if admin_email == store_cf or admin_email in store_cf:
+                        matched_email = admin_email
+                        break
+                if matched_email is None:
+                    for candidate in current_user_candidates:
+                        cand_cf = candidate.casefold()
+                        if admin_email == cand_cf or admin_email in cand_cf:
                             matched_email = admin_email
                             break
-            except Exception:
-                matched_email = admin_email
 
             if matched_email is None:
                 raise AuthenticationError("administrator_not_allowed")
@@ -153,7 +164,7 @@ class MicrosoftAuthService:
             return account["home_account_id"]
 
     def acquire_graph_access_token(self, account_id: str) -> str | None:
-        if self.settings.outlook_mode == "local" or account_id.startswith("local:"):
+        if self.settings.outlook_mode == "local" and account_id.startswith("local:"):
             return "local-outlook-mapi"
 
         with self.token_cache.session() as cache:

@@ -18,9 +18,17 @@ class ZimbraSMTPError(RuntimeError):
 
 
 class ZimbraSMTPService:
+    _MAX_STORED_BATCHES = 500
+    _SMTP_TIMEOUT_SECONDS = 10
+
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
         self.batches: dict[str, dict[str, Any]] = {}
+
+    def _prune_old_batches(self) -> None:
+        while len(self.batches) >= self._MAX_STORED_BATCHES:
+            oldest_key = next(iter(self.batches))
+            self.batches.pop(oldest_key, None)
 
     def submit_batch(
         self,
@@ -39,6 +47,7 @@ class ZimbraSMTPService:
         if not recipients:
             raise ZimbraSMTPError("recipients_required")
 
+        self._prune_old_batches()
         batch_id = str(uuid.uuid4())
         batch = {
             "batch_id": batch_id,
@@ -103,9 +112,15 @@ class ZimbraSMTPService:
         message.set_content(body)
 
         tls_context = ssl.create_default_context()
-        for attempt in range(1, self.settings.zimbra_retry_count + 1):
+        max_attempts = min(max(1, int(self.settings.zimbra_retry_count)), 3)
+        retry_delay = min(max(0, int(self.settings.zimbra_retry_delay_seconds)), 5)
+        for attempt in range(1, max_attempts + 1):
             try:
-                with smtplib.SMTP(self.settings.zimbra_host, self.settings.zimbra_port, timeout=30) as smtp:
+                with smtplib.SMTP(
+                    self.settings.zimbra_host,
+                    self.settings.zimbra_port,
+                    timeout=self._SMTP_TIMEOUT_SECONDS,
+                ) as smtp:
                     if self.settings.zimbra_use_tls:
                         smtp.starttls(context=tls_context)
                     if self.settings.zimbra_username and self.settings.zimbra_password:
@@ -116,9 +131,10 @@ class ZimbraSMTPService:
                     smtp.send_message(message)
                     return
             except (smtplib.SMTPException, OSError) as exc:
-                if attempt == self.settings.zimbra_retry_count:
+                if attempt == max_attempts:
                     raise exc
-                time.sleep(self.settings.zimbra_retry_delay_seconds)
+                if retry_delay > 0:
+                    time.sleep(retry_delay)
 
     def get_batch(self, batch_id: str) -> dict[str, Any]:
         batch = self.batches.get(batch_id)

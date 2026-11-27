@@ -6,7 +6,10 @@ import json
 import os
 import re
 import shutil
+import sys
 import tempfile
+import threading
+import time as time_module
 import uuid
 import zipfile
 from collections import Counter
@@ -82,7 +85,33 @@ class OutlookGraphService:
         self.planned_events: dict[str, dict[str, Any]] = {}
         self.planned_by_message: dict[str, dict[str, Any]] = {}
         self.sent_batches: list[dict[str, Any]] = []
-        self._load_persisted_state()
+        self._scheduler_lock = threading.Lock()
+        if not self._is_test_env():
+            self._load_persisted_state()
+            self._start_scheduler_thread()
+
+    def _is_test_env(self) -> bool:
+        return (
+            self.admin_email in {"admin@example.com", "admin@empresa.com"}
+            or "PYTEST_CURRENT_TEST" in os.environ
+            or "pytest" in sys.modules
+        )
+
+    def _start_scheduler_thread(self) -> None:
+        def _worker() -> None:
+            while True:
+                time_module.sleep(12)
+                try:
+                    self._check_and_dispatch_due_batches()
+                except Exception:
+                    pass
+
+        thread = threading.Thread(
+            target=_worker,
+            name="umbral-outlook-scheduler",
+            daemon=True,
+        )
+        thread.start()
 
     @staticmethod
     def _state_file_path() -> str:
@@ -92,7 +121,7 @@ class OutlookGraphService:
         return os.path.join(data_dir, "planning_state.json")
 
     def _load_persisted_state(self) -> None:
-        if self.admin_email == "admin@example.com":
+        if self._is_test_env():
             return
         path = self._state_file_path()
         if not os.path.isfile(path):
@@ -117,7 +146,7 @@ class OutlookGraphService:
             pass
 
     def _save_persisted_state(self) -> None:
-        if self.admin_email == "admin@example.com":
+        if self._is_test_env():
             return
         path = self._state_file_path()
         try:
@@ -686,11 +715,12 @@ class OutlookGraphService:
         self._deduplicate_all_topics()
         clean_topic_cf = _extract_conversation_topic(subject).casefold()
 
-        # Enforce maximum of 4 planned requests per ISO week (excluding the same message or same thread topic)
+        # Enforce maximum of 4 planned requests per ISO week (excluding the same message, same thread topic, or items already in development/production)
         existing_in_week = [
             mid
             for mid, plan in self.planned_by_message.items()
             if plan.get("semana_iso") == semana_iso
+            and plan.get("etapa", "planificacion") not in {"desarrollo", "produccion"}
             and mid != message_id
             and (
                 not clean_topic_cf
@@ -855,6 +885,11 @@ class OutlookGraphService:
                         "outlook_event_id",
                         "estado_planificacion",
                         "postergado_por_proyecto",
+                        "etapa",
+                        "es_semana_caida",
+                        "historial_etapas",
+                        "ultimo_lote_notificacion",
+                        "ultima_notificacion_at",
                     ):
                         msg.pop(key, None)
 
@@ -892,11 +927,65 @@ class OutlookGraphService:
                     "outlook_event_id",
                     "estado_planificacion",
                     "postergado_por_proyecto",
+                    "etapa",
+                    "es_semana_caida",
+                    "historial_etapas",
+                    "ultimo_lote_notificacion",
+                    "ultima_notificacion_at",
                 ):
                     msg.pop(key, None)
 
         self._save_persisted_state()
         return {"removed": True, "removed_ids": removed_ids}
+
+    @staticmethod
+    def _compute_is_fallen_week(item: dict[str, Any]) -> bool:
+        """
+        Determine whether a planned item belongs to a 'Semana Caída' (fallen/overdue week):
+        - Explicitly marked with etapa == 'caida', OR
+        - Still in etapa == 'planificacion' (not 'desarrollo'/'produccion' and not 'POSTERGADO')
+          and its planned week end_date or ISO week is strictly before the current week.
+        """
+        etapa = str(item.get("etapa") or "planificacion").strip().lower()
+        if etapa == "caida":
+            return True
+        if etapa in {"desarrollo", "produccion"}:
+            return False
+        semana_iso = str(item.get("semana_iso") or "").strip().upper()
+        if not semana_iso or semana_iso == "POSTERGADO" or item.get("estado_planificacion") == "Postergado":
+            return False
+
+        today = date.today()
+        end_raw = str(item.get("semana_planificada_fin") or "").strip()
+        if end_raw:
+            try:
+                end_dt = date.fromisoformat(end_raw[:10])
+                if end_dt < today:
+                    return True
+            except ValueError:
+                pass
+
+        match = re.match(r"^(\d{4})-W(\d{1,2})$", semana_iso, re.IGNORECASE)
+        if match:
+            wk_year, wk_num = int(match.group(1)), int(match.group(2))
+            cur_year, cur_wk, _ = today.isocalendar()
+            if (wk_year, wk_num) < (cur_year, cur_wk):
+                return True
+        return False
+
+    @classmethod
+    def _enrich_stage_fields(cls, item: dict[str, Any]) -> None:
+        etapa = str(item.get("etapa") or "planificacion").strip().lower()
+        if etapa not in {"planificacion", "caida", "desarrollo", "produccion"}:
+            etapa = "planificacion"
+        item["etapa"] = etapa
+        if not isinstance(item.get("historial_etapas"), dict):
+            item["historial_etapas"] = {
+                "planificacion_at": datetime.now().isoformat(timespec="seconds"),
+                "desarrollo_at": None,
+                "produccion_at": None,
+            }
+        item["es_semana_caida"] = cls._compute_is_fallen_week(item)
 
     def _record_message_plan(
         self,
@@ -909,6 +998,17 @@ class OutlookGraphService:
         recipient_name: str = "",
     ) -> None:
         clean_subject = _extract_conversation_topic(subject)
+        prev_plan = self.planned_by_message.get(message_id, {})
+        prev_history = (
+            dict(prev_plan.get("historial_etapas"))
+            if isinstance(prev_plan.get("historial_etapas"), dict)
+            else {}
+        )
+        now_iso = datetime.now().isoformat(timespec="seconds")
+        prev_history["planificacion_at"] = prev_history.get("planificacion_at") or now_iso
+        prev_history.setdefault("desarrollo_at", None)
+        prev_history.setdefault("produccion_at", None)
+
         self._purge_same_topic_plans(message_id, clean_subject)
         plan_info: dict[str, Any] = {
             "message_id": message_id,
@@ -920,7 +1020,10 @@ class OutlookGraphService:
             "outlook_event_id": plan_result["event_id"],
             "estado_planificacion": "Planificado",
             "postergado_por_proyecto": (postergado_por_proyecto or "No").strip() or "No",
+            "etapa": "planificacion",
+            "historial_etapas": prev_history,
         }
+        self._enrich_stage_fields(plan_info)
         if (recipient_email or "").strip():
             plan_info["remitente_email"] = recipient_email.strip()
         if (recipient_name or "").strip():
@@ -935,18 +1038,23 @@ class OutlookGraphService:
         for msg in messages:
             msg_id = str(msg.get("id") or "")
             if msg_id and msg_id in self.planned_by_message:
-                msg.update(self.planned_by_message[msg_id])
+                plan_data = self.planned_by_message[msg_id]
+                self._enrich_stage_fields(plan_data)
+                msg.update(plan_data)
 
     def list_planned_messages(self) -> list[dict[str, Any]]:
         planned: list[dict[str, Any]] = []
         seen: set[str] = set()
+        valid_states = {"Planificado", "Postergado", "Semana Caída", "En Desarrollo", "En Producción"}
         for msg in self.messages:
             msg_id = str(msg.get("id") or "")
-            if msg.get("estado_planificacion") in {"Planificado", "Postergado"} and msg_id not in seen:
+            if msg.get("estado_planificacion") in valid_states and msg_id not in seen:
+                self._enrich_stage_fields(msg)
                 seen.add(msg_id)
                 planned.append(msg)
         for msg_id, plan in self.planned_by_message.items():
             if msg_id not in seen:
+                self._enrich_stage_fields(plan)
                 planned.append(plan)
         planned.sort(key=lambda item: str(item.get("semana_planificada_inicio") or "ZZZZ"))
         return planned
@@ -1333,43 +1441,96 @@ class OutlookGraphService:
         except Exception:
             mail.DeferredDeliveryTime = scheduled_dt
 
-    def send_planning_excel_email(
+    @staticmethod
+    def _populate_and_resolve_recipients(
+        mail: Any,
+        recipients: list[str],
+        cc_recipients: list[str] | None = None,
+    ) -> None:
+        clean_to = [r.strip() for r in recipients if r and "@" in r]
+        clean_cc = [c.strip() for c in (cc_recipients or []) if c and "@" in c]
+        mail.To = "; ".join(clean_to)
+        if clean_cc:
+            mail.CC = "; ".join(clean_cc)
+        try:
+            recipients_col = getattr(mail, "Recipients", None)
+            if recipients_col is not None and hasattr(recipients_col, "ResolveAll"):
+                recipients_col.ResolveAll()
+        except Exception:
+            pass
+
+    @staticmethod
+    def _purge_unsubmitted_outbox_items(outlook: Any, subject: str) -> None:
+        """
+        Remove any stuck/unsubmitted item in Outbox (folder 4) with the same Subject
+        (which happens when a deferred item in Outbox was clicked/opened in Outlook,
+        removing its Submitted flag and leaving 'Enviado el: Ninguno').
+        """
+        clean_subj = (subject or "").strip()
+        if not clean_subj:
+            return
+        try:
+            namespace = outlook.GetNamespace("MAPI")
+            outbox = namespace.GetDefaultFolder(4)  # 4 == olFolderOutbox
+            items = outbox.Items
+            count = int(getattr(items, "Count", 0) or 0)
+            for idx in range(count, 0, -1):
+                try:
+                    item = items.Item(idx)
+                    item_subj = str(getattr(item, "Subject", "") or "").strip()
+                    submitted = bool(getattr(item, "Submitted", True))
+                    if item_subj == clean_subj and not submitted:
+                        item.Delete()
+                except Exception:
+                    continue
+        except Exception:
+            pass
+
+    @staticmethod
+    def _flush_outlook_outbox(outlook: Any) -> None:
+        """Trigger MAPI SendAndReceive so the email leaves Outbox immediately."""
+        try:
+            namespace = outlook.GetNamespace("MAPI")
+            namespace.SendAndReceive(False)
+        except Exception:
+            pass
+
+    @staticmethod
+    def _sanitize_excel_filename(filename: str | None) -> str:
+        """Sanitize an Excel attachment or download filename against header and path injection."""
+        raw_base = os.path.basename(str(filename or "").strip())
+        cleaned = re.sub(r"[^A-Za-z0-9_.-]", "_", raw_base).lstrip("._")
+        if not cleaned or cleaned.lower() == "xlsx":
+            cleaned = "Planificacion_Helpdesk.xlsx"
+        if not cleaned.lower().endswith(".xlsx"):
+            cleaned += ".xlsx"
+        return cleaned
+
+    def _dispatch_excel_via_outlook_com(
         self,
         *,
         recipients: list[str],
-        cc_recipients: list[str] | None = None,
+        cc_recipients: list[str] | None,
         subject: str,
         intro_text: str,
         rows: list[dict[str, Any]],
-        filename: str = "Planificacion_Helpdesk.xlsx",
+        safe_filename: str,
         mode: str = "send",
-        scheduled_at: str | None = None,
-    ) -> dict[str, Any]:
-        """
-        Generate the Helpdesk Excel (.xlsx) file, attach it to an Outlook email
-        with the formatted HTML table, and either open the draft in Outlook ('display'),
-        schedule its delivery ('scheduled_at' via DeferredDeliveryTime), or send it immediately ('send').
-        """
-        clean_recipients = [r.strip() for r in recipients if r and "@" in r]
-        if not clean_recipients:
-            raise OutlookGraphError("Debes indicar al menos un destinatario válido.", status_code=400)
-        if not rows:
-            raise OutlookGraphError("No hay solicitudes en la tabla para enviar.", status_code=400)
-
-        scheduled_dt = self._parse_scheduled_datetime(scheduled_at)
-
+        scheduled_dt: datetime | None = None,
+    ) -> None:
         logo_path = self._resolve_logo_path()
         logo_cid = "logo_helpdesk_umbral" if logo_path else None
 
         xlsx_bytes = self.build_planning_excel_bytes(rows)
-        html_body = self.build_planning_email_html(intro_text=intro_text, rows=rows, logo_cid=logo_cid)
+        html_body = self.build_planning_email_html(
+            intro_text=intro_text,
+            rows=rows,
+            logo_cid=logo_cid,
+        )
 
-        safe_filename = re.sub(r"[^A-Za-z0-9_.-]", "_", filename or "Planificacion_Helpdesk.xlsx")
-        if not safe_filename.endswith(".xlsx"):
-            safe_filename += ".xlsx"
-
+        sanitized_name = self._sanitize_excel_filename(safe_filename)
         temp_dir = tempfile.mkdtemp(prefix="umbral_excel_")
-        temp_path = os.path.join(temp_dir, safe_filename)
+        temp_path = os.path.join(temp_dir, sanitized_name)
         with open(temp_path, "wb") as fh:
             fh.write(xlsx_bytes)
 
@@ -1377,19 +1538,20 @@ class OutlookGraphService:
             import pythoncom  # type: ignore[import-not-found,import-untyped]
             import win32com.client  # type: ignore[import-not-found,import-untyped]
         except ImportError as exc:
+            shutil.rmtree(temp_dir, ignore_errors=True)
             raise OutlookGraphError("pywin32_not_installed", status_code=503) from exc
 
         pythoncom.CoInitialize()
         try:
             try:
                 outlook = win32com.client.Dispatch("Outlook.Application")
+                final_subject = subject.strip() or "Planificación Semanal de Solicitudes - Helpdesk"
+                if mode != "display":
+                    self._purge_unsubmitted_outbox_items(outlook, final_subject)
+
                 mail = outlook.CreateItem(0)  # 0 == olMailItem
-                mail.To = "; ".join(clean_recipients)
-                if cc_recipients:
-                    clean_cc = [c.strip() for c in cc_recipients if c and "@" in c]
-                    if clean_cc:
-                        mail.CC = "; ".join(clean_cc)
-                mail.Subject = subject.strip() or "Planificación Semanal de Solicitudes - Helpdesk"
+                self._populate_and_resolve_recipients(mail, recipients, cc_recipients)
+                mail.Subject = final_subject
                 if logo_path and logo_cid:
                     logo_att = mail.Attachments.Add(logo_path)
                     try:
@@ -1401,14 +1563,13 @@ class OutlookGraphService:
                         pass
                 mail.HTMLBody = html_body
                 mail.Attachments.Add(temp_path)
-                self._apply_deferred_delivery(mail, scheduled_dt)
 
                 if mode == "display":
+                    self._apply_deferred_delivery(mail, scheduled_dt)
                     mail.Display(False)
-                    status_label = "draft_scheduled" if scheduled_dt else "draft_opened"
                 else:
                     mail.Send()
-                    status_label = "scheduled" if scheduled_dt else "sent"
+                    self._flush_outlook_outbox(outlook)
                     shutil.rmtree(temp_dir, ignore_errors=True)
             except Exception as exc:
                 shutil.rmtree(temp_dir, ignore_errors=True)
@@ -1419,21 +1580,523 @@ class OutlookGraphService:
         finally:
             pythoncom.CoUninitialize()
 
+    def _dispatch_notice_via_outlook_com(
+        self,
+        *,
+        recipient_email: str,
+        notify_subject: str,
+        html_notice: str,
+        mode: str = "send",
+        scheduled_dt: datetime | None = None,
+    ) -> None:
+        logo_path = self._resolve_logo_path()
+        logo_cid = "logo_helpdesk_umbral" if logo_path else None
+
+        try:
+            import pythoncom  # type: ignore[import-not-found,import-untyped]
+            import win32com.client  # type: ignore[import-not-found,import-untyped]
+        except ImportError as exc:
+            raise OutlookGraphError("pywin32_not_installed", status_code=503) from exc
+
+        pythoncom.CoInitialize()
+        try:
+            try:
+                outlook = win32com.client.Dispatch("Outlook.Application")
+                if mode != "display":
+                    self._purge_unsubmitted_outbox_items(outlook, notify_subject)
+
+                mail = outlook.CreateItem(0)
+                self._populate_and_resolve_recipients(mail, [recipient_email], None)
+                mail.Subject = notify_subject
+                if logo_path and logo_cid:
+                    logo_att = mail.Attachments.Add(logo_path)
+                    try:
+                        logo_att.PropertyAccessor.SetProperty(
+                            "http://schemas.microsoft.com/mapi/proptag/0x3712001F",
+                            logo_cid,
+                        )
+                    except Exception:
+                        pass
+                mail.HTMLBody = html_notice
+                if mode == "display":
+                    self._apply_deferred_delivery(mail, scheduled_dt)
+                    mail.Display(False)
+                else:
+                    mail.Send()
+                    self._flush_outlook_outbox(outlook)
+            except Exception as exc:
+                raise OutlookGraphError(
+                    "No se pudo procesar o enviar el aviso al usuario desde Outlook local.",
+                    status_code=503,
+                ) from exc
+        finally:
+            pythoncom.CoUninitialize()
+
+    def _check_and_dispatch_due_batches(self) -> None:
+        if not self._scheduler_lock.acquire(blocking=False):
+            return
+        try:
+            now = datetime.now()
+            changed = False
+            for batch in self.sent_batches:
+                if batch.get("status") != "scheduled":
+                    continue
+                if not batch.get("scheduler_managed"):
+                    continue
+                sched_raw = str(batch.get("scheduled_for") or "").strip()
+                if not sched_raw:
+                    continue
+                try:
+                    sched_dt = datetime.fromisoformat(sched_raw.replace("Z", ""))
+                except ValueError:
+                    continue
+                if now >= sched_dt:
+                    try:
+                        self._execute_batch_record_send(batch)
+                        batch["status"] = "sent"
+                        batch["sent_at"] = now.isoformat(timespec="seconds")
+                        changed = True
+                    except Exception:
+                        continue
+            if changed:
+                self._save_persisted_state()
+        finally:
+            self._scheduler_lock.release()
+
+    def _execute_batch_record_send(self, batch: dict[str, Any]) -> None:
+        batch_type = str(batch.get("batch_type") or "excel")
+        if batch_type == "notice" and batch.get("html_notice"):
+            recipients = batch.get("recipients") or []
+            if recipients:
+                self._dispatch_notice_via_outlook_com(
+                    recipient_email=str(recipients[0]),
+                    notify_subject=str(batch.get("subject") or "Actualización de solicitud - Helpdesk"),
+                    html_notice=str(batch.get("html_notice")),
+                    mode="send",
+                    scheduled_dt=None,
+                )
+            return
+
+        intro_text = str(
+            batch.get("intro_text")
+            or (
+                "Estimados usuarios,\n"
+                "Adjunto encontrarán el cuadro de planificación semanal de solicitudes registradas en Helpdesk."
+            )
+        )
+        safe_filename = self._sanitize_excel_filename(
+            str(batch.get("filename") or "Planificacion_Helpdesk.xlsx")
+        )
+
+        self._dispatch_excel_via_outlook_com(
+            recipients=list(batch.get("recipients") or []),
+            cc_recipients=list(batch.get("cc_recipients") or []),
+            subject=str(batch.get("subject") or "Planificación Semanal de Solicitudes - Helpdesk"),
+            intro_text=intro_text,
+            rows=list(batch.get("rows") or []),
+            safe_filename=safe_filename,
+            mode="send",
+            scheduled_dt=None,
+        )
+
+    def dispatch_batch_now(self, batch_id: str) -> dict[str, Any]:
+        """Immediately send a scheduled (or previously queued) batch via Outlook COM."""
+        target: dict[str, Any] | None = None
+        for batch in self.sent_batches:
+            if batch.get("batch_id") == batch_id:
+                target = batch
+                break
+        if target is None:
+            raise OutlookGraphError("No se encontró el lote de envío solicitado.", status_code=404)
+
+        self._execute_batch_record_send(target)
+        target["status"] = "sent"
+        target["sent_at"] = datetime.now().isoformat(timespec="seconds")
+        self._save_persisted_state()
+        return target
+
+    def cancel_scheduled_batch(self, batch_id: str) -> dict[str, Any]:
+        """Cancel a scheduled batch before it is sent and remove any unsubmitted Outbox draft."""
+        target: dict[str, Any] | None = None
+        for batch in self.sent_batches:
+            if batch.get("batch_id") == batch_id:
+                target = batch
+                break
+        if target is None:
+            raise OutlookGraphError("No se encontró el lote programado.", status_code=404)
+
+        try:
+            import pythoncom  # type: ignore[import-not-found,import-untyped]
+            import win32com.client  # type: ignore[import-not-found,import-untyped]
+
+            pythoncom.CoInitialize()
+            try:
+                outlook = win32com.client.Dispatch("Outlook.Application")
+                self._purge_unsubmitted_outbox_items(outlook, str(target.get("subject") or ""))
+            finally:
+                pythoncom.CoUninitialize()
+        except Exception:
+            pass
+
+        self.sent_batches = [b for b in self.sent_batches if b.get("batch_id") != batch_id]
+        self._save_persisted_state()
+        return {"cancelled": True, "batch_id": batch_id}
+
+    def send_planning_excel_email(
+        self,
+        *,
+        recipients: list[str],
+        cc_recipients: list[str] | None = None,
+        subject: str,
+        intro_text: str,
+        rows: list[dict[str, Any]],
+        filename: str = "Planificacion_Helpdesk.xlsx",
+        mode: str = "send",
+        scheduled_at: str | None = None,
+        message_ids: list[str] | None = None,
+        mark_stage: str | None = None,
+    ) -> dict[str, Any]:
+        """
+        Generate the Helpdesk Excel (.xlsx) file, attach it to an Outlook email
+        with the formatted HTML table, and either open the draft in Outlook ('display'),
+        schedule its delivery via the backend scheduler ('scheduled_at'), or send it immediately ('send').
+        """
+        clean_recipients = [r.strip() for r in recipients if r and "@" in r]
+        if not clean_recipients:
+            raise OutlookGraphError("Debes indicar al menos un destinatario válido.", status_code=400)
+        if not rows:
+            raise OutlookGraphError("No hay solicitudes en la tabla para enviar.", status_code=400)
+
+        scheduled_dt = self._parse_scheduled_datetime(scheduled_at)
+
+        safe_filename = self._sanitize_excel_filename(filename)
+
+        clean_cc = [c.strip() for c in (cc_recipients or []) if c and "@" in c]
+
+        if mode == "display":
+            self._dispatch_excel_via_outlook_com(
+                recipients=clean_recipients,
+                cc_recipients=clean_cc,
+                subject=subject,
+                intro_text=intro_text,
+                rows=rows,
+                safe_filename=safe_filename,
+                mode="display",
+                scheduled_dt=scheduled_dt,
+            )
+            status_label = "draft_scheduled" if scheduled_dt else "draft_opened"
+        elif scheduled_dt is not None:
+            # Verify Outlook COM availability up front, then let backend scheduler dispatch at exact scheduled time
+            try:
+                import pythoncom  # type: ignore[import-not-found,import-untyped]
+                import win32com.client  # type: ignore[import-not-found,import-untyped]
+
+                pythoncom.CoInitialize()
+                try:
+                    win32com.client.Dispatch("Outlook.Application")
+                finally:
+                    pythoncom.CoUninitialize()
+            except ImportError as exc:
+                raise OutlookGraphError("pywin32_not_installed", status_code=503) from exc
+            except Exception as exc:
+                raise OutlookGraphError(
+                    "No se pudo conectar con Outlook local para programar el envío. Verifica que Outlook esté abierto.",
+                    status_code=503,
+                ) from exc
+            status_label = "scheduled"
+        else:
+            self._dispatch_excel_via_outlook_com(
+                recipients=clean_recipients,
+                cc_recipients=clean_cc,
+                subject=subject,
+                intro_text=intro_text,
+                rows=rows,
+                safe_filename=safe_filename,
+                mode="send",
+                scheduled_dt=None,
+            )
+            status_label = "sent"
+
+        now_iso = datetime.now().isoformat(timespec="seconds")
+        batch_id = f"plan-{uuid.uuid4().hex[:8]}"
         batch_record = {
-            "batch_id": f"plan-{uuid.uuid4().hex[:8]}",
-            "created_at": datetime.now().isoformat(timespec="seconds"),
+            "batch_id": batch_id,
+            "batch_type": f"stage_{mark_stage}" if mark_stage else "excel",
+            "stage": mark_stage or "planificacion",
+            "scheduler_managed": bool(scheduled_dt is not None and mode == "send"),
+            "created_at": now_iso,
             "scheduled_for": scheduled_dt.isoformat(timespec="minutes") if scheduled_dt else None,
             "subject": subject,
+            "intro_text": intro_text,
             "recipients": clean_recipients,
-            "cc_recipients": cc_recipients or [],
+            "cc_recipients": clean_cc,
             "rows_count": len(rows),
             "filename": safe_filename,
             "status": status_label,
             "rows": rows,
         }
         self.sent_batches.append(batch_record)
-        self._save_persisted_state()
+
+        if mark_stage in {"planificacion", "caida", "desarrollo", "produccion"} and message_ids:
+            self._apply_stage_transition_to_records(
+                message_ids=message_ids,
+                items=[],
+                nueva_etapa=mark_stage,
+                batch_id=batch_id,
+                now_iso=now_iso,
+            )
+        else:
+            self._save_persisted_state()
         return batch_record
+
+    def _apply_stage_transition_to_records(
+        self,
+        *,
+        message_ids: list[str],
+        items: list[dict[str, Any]],
+        nueva_etapa: str,
+        batch_id: str | None,
+        now_iso: str,
+        new_start_date: date | None = None,
+        new_end_date: date | None = None,
+    ) -> list[dict[str, Any]]:
+        stage_labels = {
+            "planificacion": "Planificado",
+            "caida": "Semana Caída",
+            "desarrollo": "En Desarrollo",
+            "produccion": "En Producción",
+        }
+        estado_label = stage_labels.get(nueva_etapa, "Planificado")
+
+        items_by_id = {str(it.get("message_id") or ""): it for it in items if it.get("message_id")}
+        target_ids = [str(mid).strip() for mid in message_ids if str(mid).strip()]
+        target_topics_cf: set[str] = set()
+
+        new_semana_iso: str | None = None
+        new_semana_num: int | None = None
+        new_start_str: str | None = None
+        new_end_str: str | None = None
+        if new_start_date and new_end_date:
+            if new_end_date < new_start_date:
+                raise OutlookGraphError("end_date_before_start_date", status_code=400)
+            iso_year, iso_week, _ = new_start_date.isocalendar()
+            new_semana_iso = f"{iso_year}-W{iso_week:02d}"
+            new_semana_num = iso_week
+            new_start_str = new_start_date.isoformat()
+            new_end_str = new_end_date.isoformat()
+
+        updated_records: list[dict[str, Any]] = []
+        for mid in target_ids:
+            fallback_item = items_by_id.get(mid, {})
+            plan = self.planned_by_message.get(mid)
+            if plan is None:
+                # Seed plan record if item came from frontend cache
+                subj = _extract_conversation_topic(str(fallback_item.get("subject") or "(Sin asunto)"))
+                plan = {
+                    "message_id": mid,
+                    "subject": subj,
+                    "semana_planificada_inicio": str(fallback_item.get("semana_planificada_inicio") or ""),
+                    "semana_planificada_fin": str(fallback_item.get("semana_planificada_fin") or ""),
+                    "semana_iso": str(fallback_item.get("semana_iso") or ""),
+                    "semana_numero": None,
+                    "outlook_event_id": f"stage-{nueva_etapa}",
+                    "estado_planificacion": estado_label,
+                    "postergado_por_proyecto": str(fallback_item.get("postergado_por_proyecto") or "No"),
+                    "remitente_email": str(fallback_item.get("correo") or ""),
+                    "remitente_nombre": str(fallback_item.get("usuario") or ""),
+                    "etapa": nueva_etapa,
+                    "historial_etapas": {
+                        "planificacion_at": now_iso,
+                        "desarrollo_at": None,
+                        "produccion_at": None,
+                    },
+                }
+                self.planned_by_message[mid] = plan
+
+            if fallback_item.get("correo") and not plan.get("remitente_email"):
+                plan["remitente_email"] = str(fallback_item["correo"]).strip()
+            if fallback_item.get("usuario") and not plan.get("remitente_nombre"):
+                plan["remitente_nombre"] = str(fallback_item["usuario"]).strip()
+
+            if new_semana_iso and new_start_str and new_end_str:
+                plan["semana_iso"] = new_semana_iso
+                plan["semana_numero"] = new_semana_num
+                plan["semana_planificada_inicio"] = new_start_str
+                plan["semana_planificada_fin"] = new_end_str
+
+            plan["etapa"] = nueva_etapa
+            plan["estado_planificacion"] = estado_label
+            if not isinstance(plan.get("historial_etapas"), dict):
+                plan["historial_etapas"] = {
+                    "planificacion_at": now_iso,
+                    "desarrollo_at": None,
+                    "produccion_at": None,
+                }
+            if nueva_etapa == "desarrollo":
+                plan["historial_etapas"]["desarrollo_at"] = now_iso
+            elif nueva_etapa == "produccion":
+                if not plan["historial_etapas"].get("desarrollo_at"):
+                    plan["historial_etapas"]["desarrollo_at"] = now_iso
+                plan["historial_etapas"]["produccion_at"] = now_iso
+            elif nueva_etapa == "caida":
+                plan["historial_etapas"]["caida_at"] = now_iso
+            elif nueva_etapa == "planificacion":
+                plan["historial_etapas"]["planificacion_at"] = now_iso
+
+            if batch_id:
+                plan["ultimo_lote_notificacion"] = batch_id
+                plan["ultima_notificacion_at"] = now_iso
+
+            self._enrich_stage_fields(plan)
+            updated_records.append(plan)
+            topic_cf = _extract_conversation_topic(str(plan.get("subject") or "")).casefold()
+            if topic_cf and topic_cf != "(sin asunto)":
+                target_topics_cf.add(topic_cf)
+
+        target_set = set(target_ids)
+        for msg in self.messages:
+            msg_id = str(msg.get("id") or "")
+            msg_topic_cf = _extract_conversation_topic(
+                str(msg.get("subject") or ""),
+                str(msg.get("conversation_topic") or ""),
+            ).casefold()
+            if msg_id in target_set and msg_id in self.planned_by_message:
+                msg.update(self.planned_by_message[msg_id])
+            elif msg_topic_cf and msg_topic_cf in target_topics_cf:
+                matching_plan = next(
+                    (
+                        p
+                        for p in updated_records
+                        if _extract_conversation_topic(str(p.get("subject") or "")).casefold() == msg_topic_cf
+                    ),
+                    None,
+                )
+                if matching_plan:
+                    msg.update(matching_plan)
+
+        self._save_persisted_state()
+        return updated_records
+
+    def transition_stage_and_notify(
+        self,
+        *,
+        message_ids: list[str],
+        items: list[dict[str, Any]],
+        nueva_etapa: str,
+        notify_users: bool = False,
+        include_excel: bool = True,
+        mode: str = "send",
+        scheduled_at: str | None = None,
+        recipients: list[str] | None = None,
+        cc_recipients: list[str] | None = None,
+        subject: str = "",
+        intro_text: str = "",
+        filename: str = "Seguimiento_Helpdesk.xlsx",
+        new_start_date: date | None = None,
+        new_end_date: date | None = None,
+    ) -> dict[str, Any]:
+        """
+        Transition one or more planned requests to 'planificacion', 'caida', 'desarrollo', or 'produccion',
+        optionally send/schedule the notification email via Outlook COM, and record the notification batch
+        and stage timestamps in planning_state.json.
+        """
+        if not message_ids:
+            raise OutlookGraphError("Debes seleccionar al menos una solicitud.", status_code=400)
+
+        now_iso = datetime.now().isoformat(timespec="seconds")
+        batch_record: dict[str, Any] | None = None
+
+        if notify_users:
+            clean_recipients = [r.strip() for r in (recipients or []) if r and "@" in r]
+            if not clean_recipients:
+                for it in items:
+                    addr = str(it.get("correo") or "").strip()
+                    if "@" in addr and addr not in clean_recipients:
+                        clean_recipients.append(addr)
+            if not clean_recipients:
+                raise OutlookGraphError(
+                    "Debes indicar al menos un correo destinatario válido para notificar el cambio de etapa.",
+                    status_code=400,
+                )
+
+            stage_titles = {
+                "planificacion": "EN PLANIFICACIÓN",
+                "caida": "SEMANA CAÍDA / REPROGRAMACIÓN",
+                "desarrollo": "EN DESARROLLO",
+                "produccion": "EN PRODUCCIÓN",
+            }
+            stage_badge = stage_titles.get(nueva_etapa, nueva_etapa.upper())
+            default_subj = f"[Helpdesk] Actualización de etapa: {stage_badge}"
+            final_subject = (subject or "").strip() or default_subj
+            default_intro = (
+                f"Estimados usuarios,\n"
+                f"Les informamos que las siguientes solicitudes registradas en Helpdesk han pasado a la etapa: {stage_badge}."
+            )
+            final_intro = (intro_text or "").strip() or default_intro
+
+            rows_for_email: list[dict[str, Any]] = []
+            for it in items:
+                rows_for_email.append(
+                    {
+                        "semana": str(it.get("semana") or it.get("semana_iso") or "Planificado"),
+                        "postergado_por_proyecto": f"Etapa: {stage_badge}",
+                        "usuario": str(it.get("usuario") or ""),
+                        "correo": str(it.get("correo") or ""),
+                        "asunto": str(it.get("subject") or ""),
+                    }
+                )
+            if not rows_for_email:
+                for mid in message_ids:
+                    p = self.planned_by_message.get(mid, {})
+                    rows_for_email.append(
+                        {
+                            "semana": str(p.get("semana_iso") or "Planificado"),
+                            "postergado_por_proyecto": f"Etapa: {stage_badge}",
+                            "usuario": str(p.get("remitente_nombre") or ""),
+                            "correo": str(p.get("remitente_email") or ""),
+                            "asunto": str(p.get("subject") or ""),
+                        }
+                    )
+
+            batch_record = self.send_planning_excel_email(
+                recipients=clean_recipients,
+                cc_recipients=cc_recipients or [],
+                subject=final_subject,
+                intro_text=final_intro,
+                rows=rows_for_email,
+                filename=filename or f"Seguimiento_{nueva_etapa}_Helpdesk.xlsx",
+                mode=mode,
+                scheduled_at=scheduled_at,
+                message_ids=message_ids,
+                mark_stage=nueva_etapa,
+            )
+            updated = self._apply_stage_transition_to_records(
+                message_ids=message_ids,
+                items=items,
+                nueva_etapa=nueva_etapa,
+                batch_id=str(batch_record.get("batch_id") or ""),
+                now_iso=now_iso,
+                new_start_date=new_start_date,
+                new_end_date=new_end_date,
+            )
+        else:
+            updated = self._apply_stage_transition_to_records(
+                message_ids=message_ids,
+                items=items,
+                nueva_etapa=nueva_etapa,
+                batch_id=None,
+                now_iso=now_iso,
+                new_start_date=new_start_date,
+                new_end_date=new_end_date,
+            )
+
+        return {
+            "updated_count": len(updated),
+            "nueva_etapa": nueva_etapa,
+            "notified": bool(batch_record is not None),
+            "batch": batch_record,
+            "items": updated,
+        }
 
     def postpone_and_notify_message(
         self,
@@ -1554,53 +2217,56 @@ class OutlookGraphService:
                 "</table></div>"
             )
 
-            try:
-                import pythoncom  # type: ignore[import-not-found,import-untyped]
-                import win32com.client  # type: ignore[import-not-found,import-untyped]
-            except ImportError as exc:
-                raise OutlookGraphError("pywin32_not_installed", status_code=503) from exc
-
-            pythoncom.CoInitialize()
-            try:
+            final_notify_subject = (
+                notify_subject.strip()
+                or f"Actualización de su solicitud: {subject} - Helpdesk"
+            )
+            if notify_mode == "display":
+                self._dispatch_notice_via_outlook_com(
+                    recipient_email=clean_recipient,
+                    notify_subject=final_notify_subject,
+                    html_notice=html_notice,
+                    mode="display",
+                    scheduled_dt=scheduled_dt,
+                )
+                notification_status = "draft_scheduled" if scheduled_dt else "draft_opened"
+            elif scheduled_dt is not None:
                 try:
-                    outlook = win32com.client.Dispatch("Outlook.Application")
-                    mail = outlook.CreateItem(0)
-                    mail.To = clean_recipient
-                    mail.Subject = (
-                        notify_subject.strip()
-                        or f"Actualización de su solicitud: {subject} - Helpdesk"
-                    )
-                    if logo_path and logo_cid:
-                        logo_att = mail.Attachments.Add(logo_path)
-                        try:
-                            logo_att.PropertyAccessor.SetProperty(
-                                "http://schemas.microsoft.com/mapi/proptag/0x3712001F",
-                                logo_cid,
-                            )
-                        except Exception:
-                            pass
-                    mail.HTMLBody = html_notice
-                    self._apply_deferred_delivery(mail, scheduled_dt)
-                    if notify_mode == "display":
-                        mail.Display(False)
-                        notification_status = "draft_scheduled" if scheduled_dt else "draft_opened"
-                    else:
-                        mail.Send()
-                        notification_status = "scheduled" if scheduled_dt else "sent"
+                    import pythoncom  # type: ignore[import-not-found,import-untyped]
+                    import win32com.client  # type: ignore[import-not-found,import-untyped]
+
+                    pythoncom.CoInitialize()
+                    try:
+                        win32com.client.Dispatch("Outlook.Application")
+                    finally:
+                        pythoncom.CoUninitialize()
+                except ImportError as exc:
+                    raise OutlookGraphError("pywin32_not_installed", status_code=503) from exc
                 except Exception as exc:
                     raise OutlookGraphError(
-                        "No se pudo procesar o enviar el aviso al usuario desde Outlook local.",
+                        "No se pudo conectar con Outlook local para programar el aviso.",
                         status_code=503,
                     ) from exc
-            finally:
-                pythoncom.CoUninitialize()
+                notification_status = "scheduled"
+            else:
+                self._dispatch_notice_via_outlook_com(
+                    recipient_email=clean_recipient,
+                    notify_subject=final_notify_subject,
+                    html_notice=html_notice,
+                    mode="send",
+                    scheduled_dt=None,
+                )
+                notification_status = "sent"
 
             self.sent_batches.append(
                 {
                     "batch_id": f"aviso-{uuid.uuid4().hex[:8]}",
+                    "batch_type": "notice",
+                    "scheduler_managed": bool(scheduled_dt is not None and notify_mode == "send"),
                     "created_at": datetime.now().isoformat(timespec="seconds"),
                     "scheduled_for": scheduled_dt.isoformat(timespec="minutes") if scheduled_dt else None,
-                    "subject": notify_subject.strip() or f"Aviso de postergación: {subject}",
+                    "subject": final_notify_subject,
+                    "html_notice": html_notice,
                     "recipients": [clean_recipient],
                     "cc_recipients": [],
                     "rows_count": 1,

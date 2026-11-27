@@ -65,17 +65,20 @@ def create_app(
         same_site="lax",
         https_only=configured_settings.cookie_secure,
     )
-    allowed_origins = list(
-        {
-            configured_settings.frontend_origin,
-            configured_settings.frontend_origin.replace("localhost", "127.0.0.1"),
-            configured_settings.frontend_origin.replace("127.0.0.1", "localhost"),
-            "http://localhost:8100",
-            "http://127.0.0.1:8100",
-            "http://localhost:4200",
-            "http://127.0.0.1:4200",
-        }
-    )
+    if configured_settings.app_env == "development":
+        allowed_origins = list(
+            {
+                configured_settings.frontend_origin,
+                configured_settings.frontend_origin.replace("localhost", "127.0.0.1"),
+                configured_settings.frontend_origin.replace("127.0.0.1", "localhost"),
+                "http://localhost:8100",
+                "http://127.0.0.1:8100",
+                "http://localhost:4200",
+                "http://127.0.0.1:4200",
+            }
+        )
+    else:
+        allowed_origins = [configured_settings.frontend_origin]
     app.add_middleware(
         CORSMiddleware,
         allow_origins=allowed_origins,

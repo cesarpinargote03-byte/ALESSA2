@@ -69,6 +69,37 @@ class ExcelSendPayload(BaseModel):
     mode: Literal["send", "display"] = "send"
     scheduled_at: str | None = None
     rows: list[ExcelPlanningRow]
+    message_ids: list[str] = Field(default_factory=list)
+    mark_stage: Literal["planificacion", "caida", "desarrollo", "produccion"] | None = None
+
+
+class StageChangeItemPayload(BaseModel):
+    message_id: str
+    subject: str = ""
+    semana: str = ""
+    semana_iso: str = ""
+    semana_planificada_inicio: str = ""
+    semana_planificada_fin: str = ""
+    usuario: str = ""
+    correo: str = ""
+    postergado_por_proyecto: str = "No"
+
+
+class StageChangePayload(BaseModel):
+    message_ids: list[str] = Field(min_length=1)
+    items: list[StageChangeItemPayload] = Field(default_factory=list)
+    nueva_etapa: Literal["planificacion", "caida", "desarrollo", "produccion"]
+    notify_users: bool = False
+    include_excel: bool = True
+    mode: Literal["send", "display"] = "send"
+    scheduled_at: str | None = None
+    recipients: list[str] = Field(default_factory=list)
+    cc_recipients: list[str] = Field(default_factory=list)
+    subject: str = ""
+    intro_text: str = ""
+    filename: str = "Seguimiento_Helpdesk.xlsx"
+    new_start_date: date | None = None
+    new_end_date: date | None = None
 
 
 def get_outlook_service(request: Request) -> OutlookGraphService:
@@ -219,14 +250,12 @@ def download_planning_excel(
     del access_token
     rows_dicts = [r.model_dump() for r in payload.rows]
     xlsx_bytes = service.build_planning_excel_bytes(rows_dicts)
-    filename = payload.filename or "Planificacion_Helpdesk.xlsx"
-    if not filename.endswith(".xlsx"):
-        filename += ".xlsx"
+    safe_filename = service._sanitize_excel_filename(payload.filename)
     return Response(
         content=xlsx_bytes,
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={
-            "Content-Disposition": f'attachment; filename="{filename}"',
+            "Content-Disposition": f'attachment; filename="{safe_filename}"',
         },
     )
 
@@ -249,6 +278,38 @@ def send_planning_excel(
             filename=payload.filename,
             mode=payload.mode,
             scheduled_at=payload.scheduled_at,
+            message_ids=payload.message_ids,
+            mark_stage=payload.mark_stage,
+        )
+    except OutlookGraphError as exc:
+        status_code = exc.status_code or status.HTTP_400_BAD_REQUEST
+        raise HTTPException(status_code=status_code, detail=exc.message) from exc
+
+
+@router.post("/planificacion/cambiar-etapa")
+def change_planning_stage(
+    payload: StageChangePayload,
+    service: OutlookServiceDependency,
+    access_token: Annotated[str, Depends(require_graph_access_token)],
+) -> dict[str, Any]:
+    del access_token
+    try:
+        items_dicts = [item.model_dump() for item in payload.items]
+        return service.transition_stage_and_notify(
+            message_ids=payload.message_ids,
+            items=items_dicts,
+            nueva_etapa=payload.nueva_etapa,
+            notify_users=payload.notify_users,
+            include_excel=payload.include_excel,
+            mode=payload.mode,
+            scheduled_at=payload.scheduled_at,
+            recipients=payload.recipients,
+            cc_recipients=payload.cc_recipients,
+            subject=payload.subject,
+            intro_text=payload.intro_text,
+            filename=payload.filename,
+            new_start_date=payload.new_start_date,
+            new_end_date=payload.new_end_date,
         )
     except OutlookGraphError as exc:
         status_code = exc.status_code or status.HTTP_400_BAD_REQUEST
@@ -263,3 +324,31 @@ def list_sent_planning_batches(
     del access_token
     items = service.list_sent_batches()
     return {"count": len(items), "items": items}
+
+
+@router.post("/planificacion/envios/{batch_id}/enviar-ahora")
+def dispatch_scheduled_batch_now(
+    batch_id: str,
+    service: OutlookServiceDependency,
+    access_token: Annotated[str, Depends(require_graph_access_token)],
+) -> dict[str, Any]:
+    del access_token
+    try:
+        return service.dispatch_batch_now(batch_id)
+    except OutlookGraphError as exc:
+        status_code = exc.status_code or status.HTTP_400_BAD_REQUEST
+        raise HTTPException(status_code=status_code, detail=exc.message) from exc
+
+
+@router.post("/planificacion/envios/{batch_id}/cancelar")
+def cancel_scheduled_batch(
+    batch_id: str,
+    service: OutlookServiceDependency,
+    access_token: Annotated[str, Depends(require_graph_access_token)],
+) -> dict[str, Any]:
+    del access_token
+    try:
+        return service.cancel_scheduled_batch(batch_id)
+    except OutlookGraphError as exc:
+        status_code = exc.status_code or status.HTTP_400_BAD_REQUEST
+        raise HTTPException(status_code=status_code, detail=exc.message) from exc

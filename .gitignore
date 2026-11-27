@@ -80,4 +80,7 @@ $RECYCLE.BIN/
 !.vscode/launch.json
 !.vscode/extensions.json
 .idea/
+security-audit-skill/
+.agents/
+
 

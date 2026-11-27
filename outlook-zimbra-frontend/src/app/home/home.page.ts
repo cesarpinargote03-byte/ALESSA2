@@ -8,6 +8,15 @@ import { environment } from '../../environments/environment';
 
 registerLocaleData(localeEs);
 
+type PlanningStageTab = 'planificacion' | 'caida' | 'desarrollo' | 'produccion';
+
+interface StageHistory {
+  planificacion_at?: string | null;
+  caida_at?: string | null;
+  desarrollo_at?: string | null;
+  produccion_at?: string | null;
+}
+
 interface MailItem {
   id: string;
   subject: string;
@@ -26,6 +35,11 @@ interface MailItem {
   estado_planificacion?: string;
   outlook_event_id?: string;
   postergado_por_proyecto?: string;
+  etapa?: PlanningStageTab;
+  es_semana_caida?: boolean;
+  historial_etapas?: StageHistory;
+  ultimo_lote_notificacion?: string;
+  ultima_notificacion_at?: string;
   thread_count?: number;
   thread_messages?: MailItem[];
 }
@@ -192,6 +206,10 @@ export class HomePage implements OnInit {
   readonly maxPerWeek = 4;
 
   selectedPlanningWeek = '';
+  selectedStageTab: PlanningStageTab = 'planificacion';
+  selectedPlanningIds = new Set<string>();
+  excelTargetStage: PlanningStageTab | '' = '';
+  stageTransitionBusy = false;
   excelPreviewOpen = false;
   excelPreviewRows: ExcelPreviewRow[] = [];
   excelRecipientsText = '';
@@ -203,13 +221,14 @@ export class HomePage implements OnInit {
   excelScheduleEnabled = false;
   excelScheduledAt = '';
   excelSendingBusy = false;
+  batchActionBusyId: string | null = null;
   sentBatches: SentBatchRecord[] = [];
   darkMode = false;
   groupByThread = true;
   groupedMessages: MailItem[] = [];
 
   private readonly apiUrl = environment.apiUrl;
-  private readonly localPlansKey = 'umbral_planned_messages_v1';
+  private readonly localPlansKeyPrefix = 'umbral_planned_messages_v1';
   private static readonly REPLY_PREFIX_RE =
     /^(?:\s*(?:re|rv|fw|fwd|res|enc|tr|aw|wg)\s*(?:\[\d+\])?\s*:\s*)+/i;
 
@@ -222,9 +241,39 @@ export class HomePage implements OnInit {
     this.rebuildGroupedMessages();
   }
 
+  private getScopedPlansKey(): string | null {
+    const email = (this.connectedEmail || '').trim().toLocaleLowerCase('es');
+    if (email) {
+      return `${this.localPlansKeyPrefix}:${email}`;
+    }
+    if (environment.demoMode) {
+      return `${this.localPlansKeyPrefix}:demo`;
+    }
+    return null;
+  }
+
+  private clearLocalPlansStorage(): void {
+    try {
+      const keysToRemove: string[] = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (key && (key === this.localPlansKeyPrefix || key.startsWith(`${this.localPlansKeyPrefix}:`))) {
+          keysToRemove.push(key);
+        }
+      }
+      for (const key of keysToRemove) {
+        localStorage.removeItem(key);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }
+
   async ngOnInit(): Promise<void> {
-    this.restoreLocalPlans();
-    this.rebuildGroupedMessages();
+    if (environment.demoMode) {
+      this.restoreLocalPlans();
+      this.rebuildGroupedMessages();
+    }
     try {
       const status = await firstValueFrom(
         this.http.get<{ authenticated: boolean }>(`${this.apiUrl}/auth/status`, {
@@ -239,12 +288,15 @@ export class HomePage implements OnInit {
           await this.syncInbox();
         }
       } else if (!environment.demoMode) {
+        this.clearLocalPlansStorage();
         this.messages = [];
         this.rebuildGroupedMessages();
         this.usingDemoData = false;
       }
     } catch {
       if (!environment.demoMode) {
+        this.messages = [];
+        this.rebuildGroupedMessages();
         this.errorMessage = 'No se pudo conectar con el servidor. Comprueba que el backend esté activo.';
       }
     }
@@ -272,24 +324,42 @@ export class HomePage implements OnInit {
   }
 
   get filteredMessages(): MailItem[] {
-    const search = this.searchText.trim().toLocaleLowerCase('es');
+    const rawSearch = this.searchText.trim().toLocaleLowerCase('es');
+    const cleanSearch = rawSearch
+      ? this.cleanConversationTopic(this.searchText).toLocaleLowerCase('es')
+      : '';
     return this.displayMessages.filter((message) => {
+      const subjLower = message.subject.toLocaleLowerCase('es');
+      const topicLower = (message.conversation_topic ?? '').toLocaleLowerCase('es');
       const matchesSearch =
-        !search ||
-        message.subject.toLocaleLowerCase('es').includes(search) ||
-        message.remitente_email.toLocaleLowerCase('es').includes(search) ||
-        (message.remitente_nombre ?? '').toLocaleLowerCase('es').includes(search) ||
-        (message.thread_messages ?? []).some(
-          (m) =>
-            m.remitente_email.toLocaleLowerCase('es').includes(search) ||
-            (m.remitente_nombre ?? '').toLocaleLowerCase('es').includes(search),
-        );
+        !rawSearch ||
+        subjLower.includes(rawSearch) ||
+        (!!cleanSearch && subjLower.includes(cleanSearch)) ||
+        topicLower.includes(rawSearch) ||
+        (!!cleanSearch && topicLower.includes(cleanSearch)) ||
+        message.remitente_email.toLocaleLowerCase('es').includes(rawSearch) ||
+        (message.remitente_nombre ?? '').toLocaleLowerCase('es').includes(rawSearch) ||
+        (message.thread_messages ?? []).some((m) => {
+          const mSubj = (m.subject ?? '').toLocaleLowerCase('es');
+          return (
+            mSubj.includes(rawSearch) ||
+            (!!cleanSearch && mSubj.includes(cleanSearch)) ||
+            m.remitente_email.toLocaleLowerCase('es').includes(rawSearch) ||
+            (m.remitente_nombre ?? '').toLocaleLowerCase('es').includes(rawSearch)
+          );
+        });
       const matchesCategory =
         !this.selectedCategory ||
         message.categoria === this.selectedCategory ||
         (message.categorias ?? []).includes(this.selectedCategory);
-      const matchesYear = !this.selectedYear || String(message.ano_fiscal) === this.selectedYear;
-      const matchesFolder = !this.selectedFolder || message.carpeta_origen === this.selectedFolder;
+      const matchesYear =
+        !this.selectedYear ||
+        String(message.ano_fiscal) === this.selectedYear ||
+        (message.thread_messages ?? []).some((m) => String(m.ano_fiscal) === this.selectedYear);
+      const matchesFolder =
+        !this.selectedFolder ||
+        message.carpeta_origen === this.selectedFolder ||
+        (message.thread_messages ?? []).some((m) => m.carpeta_origen === this.selectedFolder);
       return matchesSearch && matchesCategory && matchesYear && matchesFolder;
     });
   }
@@ -300,16 +370,122 @@ export class HomePage implements OnInit {
       .sort((a, b) => (a.semana_planificada_inicio ?? '').localeCompare(b.semana_planificada_inicio ?? ''));
   }
 
-  get filteredPlannedMessages(): MailItem[] {
-    if (!this.selectedPlanningWeek) {
-      return this.plannedMessages;
+  isFallenWeekItem(item: MailItem): boolean {
+    const stage = item.etapa || 'planificacion';
+    if (stage === 'desarrollo' || stage === 'produccion') {
+      return false;
     }
-    return this.plannedMessages.filter((m) => m.semana_iso === this.selectedPlanningWeek);
+    if (stage === 'caida' || item.es_semana_caida === true) {
+      return true;
+    }
+    if (item.semana_iso === 'POSTERGADO' || item.estado_planificacion === 'Postergado') {
+      return false;
+    }
+    const todayIso = this.toIsoDateString(new Date());
+    if (item.semana_planificada_fin && item.semana_planificada_fin.length >= 10) {
+      if (item.semana_planificada_fin.slice(0, 10) < todayIso) {
+        return true;
+      }
+    }
+    const currentIsoWeek = this.availableWeeks[0]?.isoWeek;
+    if (currentIsoWeek && item.semana_iso && /^\d{4}-W\d{2}$/i.test(item.semana_iso)) {
+      if (item.semana_iso.toUpperCase() < currentIsoWeek.toUpperCase()) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  get stagePlanificacionMessages(): MailItem[] {
+    return this.plannedMessages.filter((m) => {
+      const stage = m.etapa || 'planificacion';
+      return stage === 'planificacion' && !this.isFallenWeekItem(m);
+    });
+  }
+
+  get stageCaidaMessages(): MailItem[] {
+    return this.plannedMessages.filter((m) => this.isFallenWeekItem(m));
+  }
+
+  get stageDesarrolloMessages(): MailItem[] {
+    return this.plannedMessages.filter((m) => m.etapa === 'desarrollo');
+  }
+
+  get stageProduccionMessages(): MailItem[] {
+    return this.plannedMessages.filter((m) => m.etapa === 'produccion');
+  }
+
+  get currentStageMessages(): MailItem[] {
+    switch (this.selectedStageTab) {
+      case 'caida':
+        return this.stageCaidaMessages;
+      case 'desarrollo':
+        return this.stageDesarrolloMessages;
+      case 'produccion':
+        return this.stageProduccionMessages;
+      case 'planificacion':
+      default:
+        return this.stagePlanificacionMessages;
+    }
+  }
+
+  get filteredPlannedMessages(): MailItem[] {
+    const base = this.currentStageMessages;
+    if (!this.selectedPlanningWeek) {
+      return base;
+    }
+    return base.filter((m) => m.semana_iso === this.selectedPlanningWeek);
+  }
+
+  get eligibleStageMessages(): MailItem[] {
+    const visible = this.filteredPlannedMessages;
+    const checked = visible.filter((m) => this.selectedPlanningIds.has(m.id));
+    return checked.length > 0 ? checked : visible;
+  }
+
+  get selectedVisibleCount(): number {
+    return this.filteredPlannedMessages.filter((m) => this.selectedPlanningIds.has(m.id)).length;
+  }
+
+  get allVisiblePlanningSelected(): boolean {
+    const visible = this.filteredPlannedMessages;
+    return visible.length > 0 && visible.every((m) => this.selectedPlanningIds.has(m.id));
+  }
+
+  isPlanningItemSelected(messageId: string): boolean {
+    return this.selectedPlanningIds.has(messageId);
+  }
+
+  togglePlanningItemSelection(messageId: string, event?: Event): void {
+    if (event) {
+      event.stopPropagation();
+    }
+    if (this.selectedPlanningIds.has(messageId)) {
+      this.selectedPlanningIds.delete(messageId);
+    } else {
+      this.selectedPlanningIds.add(messageId);
+    }
+  }
+
+  toggleSelectAllVisiblePlanning(event?: Event): void {
+    if (event) {
+      event.stopPropagation();
+    }
+    const visible = this.filteredPlannedMessages;
+    if (this.allVisiblePlanningSelected) {
+      for (const item of visible) {
+        this.selectedPlanningIds.delete(item.id);
+      }
+    } else {
+      for (const item of visible) {
+        this.selectedPlanningIds.add(item.id);
+      }
+    }
   }
 
   get plannedWeeksSummary(): { isoWeek: string; label: string; count: number; isPostponed?: boolean }[] {
     const counts = new Map<string, { label: string; count: number; isPostponed?: boolean }>();
-    for (const msg of this.plannedMessages) {
+    for (const msg of this.currentStageMessages) {
       const iso = msg.semana_iso || 'Sin semana';
       const isPostponed = iso === 'POSTERGADO' || msg.estado_planificacion === 'Postergado';
       const existing = counts.get(iso);
@@ -336,7 +512,11 @@ export class HomePage implements OnInit {
       return 0;
     }
     return this.plannedMessages.filter(
-      (m) => m.semana_iso === isoWeek && m.id !== excludeMessageId,
+      (m) =>
+        m.semana_iso === isoWeek &&
+        m.id !== excludeMessageId &&
+        m.etapa !== 'desarrollo' &&
+        m.etapa !== 'produccion',
     ).length;
   }
 
@@ -434,6 +614,9 @@ export class HomePage implements OnInit {
     this.activeView = view;
     this.errorMessage = '';
     this.successMessage = '';
+    if (view === 'batches' && this.authenticated) {
+      void this.loadSentBatches();
+    }
   }
 
   resetFilters(): void {
@@ -515,11 +698,7 @@ export class HomePage implements OnInit {
     } catch {
       // proceed with client cleanup even if backend session already expired
     }
-    try {
-      localStorage.removeItem(this.localPlansKey);
-    } catch {
-      // ignore storage errors
-    }
+    this.clearLocalPlansStorage();
     this.authenticated = false;
     this.connectedEmail = '';
     this.messages = [];
@@ -891,16 +1070,34 @@ export class HomePage implements OnInit {
     }
   }
 
-  unplanMessage(message: MailItem, event: Event): void {
-    event.stopPropagation();
+  unplanMessage(message: MailItem, event?: Event): void {
+    if (event) {
+      event.stopPropagation();
+    }
+    const wasPostponed =
+      message.semana_iso === 'POSTERGADO' || message.estado_planificacion === 'Postergado';
+    const targetTopic = this.cleanConversationTopic(
+      message.subject,
+      message.conversation_topic,
+    ).toLocaleLowerCase('es');
+    const targetTopicNorm = this.normalizeTopicKey(targetTopic);
     const idsToUnplan = new Set<string>([
       message.id,
       ...(message.thread_messages ?? []).map((m) => m.id),
     ]);
+
     this.messages = this.messages.map((item) => {
-      if (!idsToUnplan.has(item.id)) {
+      const itemTopicNorm = this.normalizeTopicKey(
+        this.cleanConversationTopic(item.subject, item.conversation_topic),
+      );
+      const matchesTopic =
+        !!targetTopicNorm &&
+        targetTopicNorm !== '(sin asunto)' &&
+        itemTopicNorm === targetTopicNorm;
+      if (!idsToUnplan.has(item.id) && !matchesTopic) {
         return item;
       }
+      idsToUnplan.add(item.id);
       return {
         ...item,
         semana_planificada_inicio: undefined,
@@ -910,29 +1107,65 @@ export class HomePage implements OnInit {
         estado_planificacion: undefined,
         outlook_event_id: undefined,
         postergado_por_proyecto: undefined,
+        etapa: undefined,
+        es_semana_caida: undefined,
+        historial_etapas: undefined,
+        ultimo_lote_notificacion: undefined,
+        ultima_notificacion_at: undefined,
       };
     });
-    const targetTopic = this.cleanConversationTopic(message.subject, message.conversation_topic).toLocaleLowerCase('es');
+
     try {
-      const storedRaw = localStorage.getItem(this.localPlansKey);
-      if (storedRaw) {
-        const stored: Record<string, Partial<MailItem>> = JSON.parse(storedRaw);
-        for (const id of idsToUnplan) {
-          delete stored[id];
-        }
-        for (const [k, val] of Object.entries(stored)) {
-          if (
-            val?.subject &&
-            this.cleanConversationTopic(val.subject, val.conversation_topic).toLocaleLowerCase('es') === targetTopic
-          ) {
-            delete stored[k];
+      const storageKey = this.getScopedPlansKey();
+      const keysToClean = [
+        ...(storageKey ? [storageKey] : []),
+        this.localPlansKeyPrefix,
+      ];
+      for (const key of keysToClean) {
+        const storedRaw = localStorage.getItem(key);
+        if (storedRaw) {
+          const stored: Record<string, Partial<MailItem>> = JSON.parse(storedRaw);
+          for (const id of idsToUnplan) {
+            delete stored[id];
           }
+          for (const [k, val] of Object.entries(stored)) {
+            const valTopicNorm = val?.subject
+              ? this.normalizeTopicKey(
+                  this.cleanConversationTopic(val.subject, val.conversation_topic),
+                )
+              : '';
+            if (valTopicNorm && valTopicNorm === targetTopicNorm) {
+              delete stored[k];
+            }
+          }
+          localStorage.setItem(key, JSON.stringify(stored));
         }
-        localStorage.setItem(this.localPlansKey, JSON.stringify(stored));
       }
     } catch {
       // ignore storage errors
     }
+
+    if (this.plannerMessage && idsToUnplan.has(this.plannerMessage.id)) {
+      this.plannerMessage = null;
+    }
+    if (this.selectedMessage && idsToUnplan.has(this.selectedMessage.id)) {
+      this.selectedMessage = {
+        ...this.selectedMessage,
+        semana_planificada_inicio: undefined,
+        semana_planificada_fin: undefined,
+        semana_iso: undefined,
+        semana_numero: undefined,
+        estado_planificacion: undefined,
+        outlook_event_id: undefined,
+        postergado_por_proyecto: undefined,
+        etapa: undefined,
+        es_semana_caida: undefined,
+        historial_etapas: undefined,
+        ultimo_lote_notificacion: undefined,
+        ultima_notificacion_at: undefined,
+      };
+    }
+
     this.rebuildGroupedMessages();
     firstValueFrom(
       this.http.post(
@@ -943,25 +1176,67 @@ export class HomePage implements OnInit {
     ).catch(() => {
       // ignore if backend is unreachable
     });
-    this.successMessage = 'Solicitud retirada de la planificación semanal.';
+    this.successMessage = wasPostponed
+      ? '✓ Correo retirado de la postergación correctamente.'
+      : '✓ Correo retirado de la semana planificada correctamente.';
   }
 
-  openExcelPreview(): void {
+  setStageTab(tab: PlanningStageTab): void {
+    this.selectedStageTab = tab;
+    this.selectedPlanningWeek = '';
+    this.selectedPlanningIds.clear();
     this.errorMessage = '';
-    const sourceItems = this.filteredPlannedMessages;
-    if (!sourceItems.length) {
-      this.errorMessage = 'No hay solicitudes planificadas para generar el formato de Excel.';
+    this.successMessage = '';
+  }
+
+  onPlanningWeekFilterChange(weekIso: string): void {
+    this.selectedPlanningWeek = weekIso;
+    this.selectedPlanningIds.clear();
+  }
+
+  formatStageTimestamp(item: MailItem, stage?: PlanningStageTab): string {
+    const target = stage || item.etapa || 'planificacion';
+    const raw =
+      (target === 'produccion' && item.historial_etapas?.produccion_at) ||
+      (target === 'desarrollo' && item.historial_etapas?.desarrollo_at) ||
+      item.ultima_notificacion_at ||
+      item.historial_etapas?.planificacion_at ||
+      '';
+    if (!raw) {
+      return 'Pendiente de notificación';
+    }
+    return this.formatScheduledLabel(raw);
+  }
+
+  openStageNotificationModal(items: MailItem[], targetStage: PlanningStageTab, event?: Event): void {
+    if (event) {
+      event.stopPropagation();
+    }
+    this.errorMessage = '';
+    if (!items.length) {
+      this.errorMessage = 'No hay solicitudes seleccionadas para notificar el cambio de etapa.';
       return;
     }
+    this.excelTargetStage = targetStage;
+    const stageBadges: Record<PlanningStageTab, string> = {
+      planificacion: 'En Planificación',
+      caida: 'Semana Caída / Reprogramación',
+      desarrollo: '🛠️ En Desarrollo',
+      produccion: '🚀 En Producción',
+    };
+    const stageBadge = stageBadges[targetStage];
 
-    this.excelPreviewRows = sourceItems.map((item) => {
+    this.excelPreviewRows = items.map((item) => {
       const userDisplay =
         item.remitente_nombre?.trim() ||
         item.remitente_email.split('@')[0].replace(/[._]/g, ' ');
       return {
         message_id: item.id,
         semana: this.formatPlanBadge(item),
-        postergado_por_proyecto: item.postergado_por_proyecto || 'No',
+        postergado_por_proyecto:
+          targetStage === 'planificacion'
+            ? item.postergado_por_proyecto || 'No'
+            : `Etapa: ${stageBadge}`,
         usuario: userDisplay,
         correo: item.remitente_email,
         asunto: item.subject,
@@ -970,7 +1245,7 @@ export class HomePage implements OnInit {
 
     const uniqueEmails = [
       ...new Set(
-        sourceItems
+        items
           .map((item) => item.remitente_email.trim())
           .filter((email) => email.includes('@')),
       ),
@@ -983,12 +1258,170 @@ export class HomePage implements OnInit {
     const weekTag = this.selectedPlanningWeek
       ? `Semana ${this.extractWeekNumber(this.selectedPlanningWeek) || this.selectedPlanningWeek}`
       : 'Consolidado Semanal';
-    this.excelSubject = `Planificación Semanal de Solicitudes (${weekTag}) - Helpdesk`;
-    this.excelFilename = `Planificacion_Helpdesk_${weekTag.replace(/\s+/g, '_')}.xlsx`;
+
+    if (targetStage === 'desarrollo') {
+      this.excelSubject = `Actualización Helpdesk (${weekTag}): Solicitudes en etapa EN DESARROLLO`;
+      this.excelIntroText =
+        'Estimados usuarios,\nLes informamos que las siguientes solicitudes registradas en Helpdesk se encuentran en la etapa de EN DESARROLLO.';
+      this.excelFilename = `Seguimiento_En_Desarrollo_${weekTag.replace(/\s+/g, '_')}.xlsx`;
+    } else if (targetStage === 'produccion') {
+      this.excelSubject = `Actualización Helpdesk (${weekTag}): Solicitudes puestas EN PRODUCCIÓN`;
+      this.excelIntroText =
+        'Estimados usuarios,\nLes informamos que las siguientes solicitudes registradas en Helpdesk han sido desplegadas y se encuentran EN PRODUCCIÓN.';
+      this.excelFilename = `Seguimiento_En_Produccion_${weekTag.replace(/\s+/g, '_')}.xlsx`;
+    } else if (targetStage === 'caida') {
+      this.excelSubject = `Actualización Helpdesk (${weekTag}): Solicitudes en Semana Caída / Reprogramación`;
+      this.excelIntroText =
+        'Estimados usuarios,\nLes compartimos la actualización de las solicitudes pendientes de la semana anterior para su seguimiento.';
+      this.excelFilename = `Seguimiento_Semana_Caida_${weekTag.replace(/\s+/g, '_')}.xlsx`;
+    } else {
+      this.excelSubject = `Planificación Semanal de Solicitudes (${weekTag}) - Helpdesk`;
+      this.excelIntroText =
+        'Estimados usuarios,\nAdjunto encontrarán el cuadro de planificación semanal de solicitudes registradas en Helpdesk.';
+      this.excelFilename = `Planificacion_Helpdesk_${weekTag.replace(/\s+/g, '_')}.xlsx`;
+    }
+
     if (!this.excelScheduledAt) {
       this.excelScheduledAt = this.buildPresetDateTime('nextMonday8am');
     }
     this.excelPreviewOpen = true;
+  }
+
+  async quickTransitionStage(
+    items: MailItem[],
+    targetStage: PlanningStageTab,
+    event?: Event,
+  ): Promise<void> {
+    if (event) {
+      event.stopPropagation();
+    }
+    if (!items.length || this.stageTransitionBusy) {
+      return;
+    }
+    this.stageTransitionBusy = true;
+    this.errorMessage = '';
+    this.successMessage = '';
+    const nowIso = new Date().toISOString().slice(0, 19);
+    const stageLabels: Record<PlanningStageTab, string> = {
+      planificacion: 'Planificado',
+      caida: 'Semana Caída',
+      desarrollo: 'En Desarrollo',
+      produccion: 'En Producción',
+    };
+    try {
+      await firstValueFrom(
+        this.http.post(
+          `${this.apiUrl}/planificacion/cambiar-etapa`,
+          {
+            message_ids: items.map((i) => i.id),
+            items: items.map((i) => ({
+              message_id: i.id,
+              subject: i.subject,
+              semana: this.formatPlanBadge(i),
+              semana_iso: i.semana_iso || '',
+              semana_planificada_inicio: i.semana_planificada_inicio || '',
+              semana_planificada_fin: i.semana_planificada_fin || '',
+              usuario: i.remitente_nombre || '',
+              correo: i.remitente_email || '',
+              postergado_por_proyecto: i.postergado_por_proyecto || 'No',
+            })),
+            nueva_etapa: targetStage,
+            notify_users: false,
+          },
+          { withCredentials: true },
+        ),
+      );
+      for (const item of items) {
+        const prevHist = item.historial_etapas ?? {};
+        const patch: Partial<MailItem> = {
+          etapa: targetStage,
+          es_semana_caida: targetStage === 'caida',
+          estado_planificacion: stageLabels[targetStage],
+          historial_etapas: {
+            ...prevHist,
+            ...(targetStage === 'desarrollo' ? { desarrollo_at: nowIso } : {}),
+            ...(targetStage === 'produccion' ? { produccion_at: nowIso } : {}),
+            ...(targetStage === 'caida' ? { caida_at: nowIso } : {}),
+          },
+        };
+        this.applyPlanToMessage(item.id, patch);
+        this.selectedPlanningIds.delete(item.id);
+        if (this.selectedMessage && this.selectedMessage.id === item.id) {
+          this.selectedMessage = { ...this.selectedMessage, ...patch };
+        }
+      }
+      this.successMessage = `✓ ${items.length} solicitud(es) cambiada(s) a estado "${stageLabels[targetStage]}" (sin envío de correo obligatorio). Puedes ir a la pestaña "${stageLabels[targetStage]}" para filtrar por semana y enviar el correo cuando gustes.`;
+    } catch (error: unknown) {
+      this.errorMessage = this.getApiError(error, 'No se pudo cambiar la etapa de la solicitud.');
+    } finally {
+      this.stageTransitionBusy = false;
+    }
+  }
+
+  async rolloverFallenToCurrentWeek(items: MailItem[], event?: Event): Promise<void> {
+    if (event) {
+      event.stopPropagation();
+    }
+    const currentWk = this.availableWeeks[0];
+    if (!currentWk || !items.length || this.stageTransitionBusy) {
+      return;
+    }
+    this.stageTransitionBusy = true;
+    this.errorMessage = '';
+    this.successMessage = '';
+    const nowIso = new Date().toISOString().slice(0, 19);
+    try {
+      await firstValueFrom(
+        this.http.post(
+          `${this.apiUrl}/planificacion/cambiar-etapa`,
+          {
+            message_ids: items.map((i) => i.id),
+            items: items.map((i) => ({
+              message_id: i.id,
+              subject: i.subject,
+              semana: currentWk.label,
+              semana_iso: currentWk.isoWeek,
+              semana_planificada_inicio: currentWk.startDate,
+              semana_planificada_fin: currentWk.endDate,
+              usuario: i.remitente_nombre || '',
+              correo: i.remitente_email || '',
+              postergado_por_proyecto: i.postergado_por_proyecto || 'No',
+            })),
+            nueva_etapa: 'planificacion',
+            notify_users: false,
+            new_start_date: currentWk.startDate,
+            new_end_date: currentWk.endDate,
+          },
+          { withCredentials: true },
+        ),
+      );
+      for (const item of items) {
+        const prevHist = item.historial_etapas ?? {};
+        this.applyPlanToMessage(item.id, {
+          semana_iso: currentWk.isoWeek,
+          semana_numero: currentWk.weekNumber,
+          semana_planificada_inicio: currentWk.startDate,
+          semana_planificada_fin: currentWk.endDate,
+          estado_planificacion: 'Planificado',
+          etapa: 'planificacion',
+          es_semana_caida: false,
+          historial_etapas: {
+            ...prevHist,
+            planificacion_at: nowIso,
+          },
+        });
+      }
+      this.selectedStageTab = 'planificacion';
+      this.successMessage = `↪ ${items.length} solicitud(es) de la semana caída reprogramada(s) en Semana ${currentWk.weekNumber} (${currentWk.shortRange}).`;
+    } catch (error: unknown) {
+      this.errorMessage = this.getApiError(error, 'No se pudo reprogramar a la semana actual.');
+    } finally {
+      this.stageTransitionBusy = false;
+    }
+  }
+
+  openExcelPreview(): void {
+    this.openStageNotificationModal(this.eligibleStageMessages, this.selectedStageTab);
   }
 
   buildPresetDateTime(preset: 'tomorrow8am' | 'nextMonday8am' | 'today5pm' | 'in2Hours'): string {
@@ -1127,6 +1560,8 @@ export class HomePage implements OnInit {
     this.syncExcelPreviewEditsToPlan();
     this.excelSendingBusy = true;
     this.errorMessage = '';
+    const messageIds = this.excelPreviewRows.map((r) => r.message_id).filter(Boolean);
+    const markStage = this.excelTargetStage || null;
     try {
       const batch = await firstValueFrom(
         this.http.post<SentBatchRecord>(
@@ -1140,14 +1575,43 @@ export class HomePage implements OnInit {
             mode,
             scheduled_at: scheduledIso,
             rows: this.excelPreviewRows,
+            message_ids: messageIds,
+            mark_stage: markStage,
           },
           { withCredentials: true },
         ),
       );
       this.sentBatches = [batch, ...this.sentBatches];
+      if (markStage) {
+        const nowIso = new Date().toISOString().slice(0, 19);
+        const stageLabels: Record<PlanningStageTab, string> = {
+          planificacion: 'Planificado',
+          caida: 'Semana Caída',
+          desarrollo: 'En Desarrollo',
+          produccion: 'En Producción',
+        };
+        for (const mid of messageIds) {
+          const existing = this.messages.find((m) => m.id === mid);
+          const prevHist = existing?.historial_etapas ?? {};
+          this.applyPlanToMessage(mid, {
+            etapa: markStage,
+            es_semana_caida: markStage === 'caida',
+            estado_planificacion: stageLabels[markStage],
+            ultimo_lote_notificacion: batch.batch_id,
+            ultima_notificacion_at: nowIso,
+            historial_etapas: {
+              ...prevHist,
+              ...(markStage === 'desarrollo' ? { desarrollo_at: nowIso } : {}),
+              ...(markStage === 'produccion' ? { produccion_at: nowIso } : {}),
+              ...(markStage === 'caida' ? { caida_at: nowIso } : {}),
+            },
+          });
+        }
+        this.selectedStageTab = markStage;
+      }
       this.excelPreviewOpen = false;
       if (batch.status === 'scheduled' && scheduledIso) {
-        this.successMessage = `🕒 Envío programado en Outlook para ${this.formatScheduledLabel(scheduledIso)} (${recipients.length} destinatario(s), archivo ${this.excelFilename}). Outlook lo enviará automáticamente.`;
+        this.successMessage = `🕒 Envío programado para ${this.formatScheduledLabel(scheduledIso)} (${recipients.length} destinatario(s), archivo ${this.excelFilename}). El sistema lo despachará automáticamente por Outlook en el horario exacto.`;
       } else if (batch.status === 'draft_scheduled' && scheduledIso) {
         this.successMessage = `Se abrió el borrador en Outlook con entrega programada para ${this.formatScheduledLabel(scheduledIso)}.`;
       } else if (mode === 'display') {
@@ -1163,6 +1627,62 @@ export class HomePage implements OnInit {
       );
     } finally {
       this.excelSendingBusy = false;
+    }
+  }
+
+  async dispatchBatchNow(batch: SentBatchRecord): Promise<void> {
+    if (!batch?.batch_id || this.batchActionBusyId) {
+      return;
+    }
+    this.batchActionBusyId = batch.batch_id;
+    this.errorMessage = '';
+    this.successMessage = '';
+    try {
+      const updated = await firstValueFrom(
+        this.http.post<SentBatchRecord>(
+          `${this.apiUrl}/planificacion/envios/${encodeURIComponent(batch.batch_id)}/enviar-ahora`,
+          {},
+          { withCredentials: true },
+        ),
+      );
+      this.sentBatches = this.sentBatches.map((b) =>
+        b.batch_id === batch.batch_id ? updated : b,
+      );
+      this.successMessage = `✓ Correo "${batch.subject}" enviado inmediatamente por Outlook a ${batch.recipients.length} destinatario(s) y limpiado de la cola.`;
+    } catch (error: unknown) {
+      this.errorMessage = this.getApiError(
+        error,
+        'No se pudo despachar el correo desde Outlook local.',
+      );
+    } finally {
+      this.batchActionBusyId = null;
+    }
+  }
+
+  async cancelScheduledBatch(batch: SentBatchRecord): Promise<void> {
+    if (!batch?.batch_id || this.batchActionBusyId) {
+      return;
+    }
+    this.batchActionBusyId = batch.batch_id;
+    this.errorMessage = '';
+    this.successMessage = '';
+    try {
+      await firstValueFrom(
+        this.http.post(
+          `${this.apiUrl}/planificacion/envios/${encodeURIComponent(batch.batch_id)}/cancelar`,
+          {},
+          { withCredentials: true },
+        ),
+      );
+      this.sentBatches = this.sentBatches.filter((b) => b.batch_id !== batch.batch_id);
+      this.successMessage = `Envío programado "${batch.subject}" cancelado y eliminado de la cola.`;
+    } catch (error: unknown) {
+      this.errorMessage = this.getApiError(
+        error,
+        'No se pudo cancelar el envío programado.',
+      );
+    } finally {
+      this.batchActionBusyId = null;
     }
   }
 
@@ -1196,21 +1716,24 @@ export class HomePage implements OnInit {
       this.messages = [matchedItem, ...this.messages];
     }
     try {
-      const storedRaw = localStorage.getItem(this.localPlansKey);
-      const stored: Record<string, Partial<MailItem>> = storedRaw ? JSON.parse(storedRaw) : {};
-      if (targetTopic && targetTopic !== '(sin asunto)') {
-        for (const [k, val] of Object.entries(stored)) {
-          if (
-            k !== messageId &&
-            val?.subject &&
-            this.cleanConversationTopic(val.subject, val.conversation_topic).toLocaleLowerCase('es') === targetTopic
-          ) {
-            delete stored[k];
+      const storageKey = this.getScopedPlansKey();
+      if (storageKey) {
+        const storedRaw = localStorage.getItem(storageKey);
+        const stored: Record<string, Partial<MailItem>> = storedRaw ? JSON.parse(storedRaw) : {};
+        if (targetTopic && targetTopic !== '(sin asunto)') {
+          for (const [k, val] of Object.entries(stored)) {
+            if (
+              k !== messageId &&
+              val?.subject &&
+              this.cleanConversationTopic(val.subject, val.conversation_topic).toLocaleLowerCase('es') === targetTopic
+            ) {
+              delete stored[k];
+            }
           }
         }
+        stored[messageId] = matchedItem ? { ...matchedItem, ...plan } : plan;
+        localStorage.setItem(storageKey, JSON.stringify(stored));
       }
-      stored[messageId] = matchedItem ? { ...matchedItem, ...plan } : plan;
-      localStorage.setItem(this.localPlansKey, JSON.stringify(stored));
     } catch {
       // ignore storage errors
     }
@@ -1232,6 +1755,19 @@ export class HomePage implements OnInit {
     );
   }
 
+  private isPrimaryInboxFolder(folderPath: string): boolean {
+    const lower = (folderPath || '').trim().toLocaleLowerCase('es');
+    return lower === 'bandeja de entrada' || lower === 'inbox';
+  }
+
+  private normalizeTopicKey(topic: string): string {
+    return (topic || '')
+      .toLocaleLowerCase('es')
+      .replace(/[.\s]+$/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
   private rebuildGroupedMessages(): void {
     if (!this.messages.length) {
       this.groupedMessages = [];
@@ -1243,10 +1779,9 @@ export class HomePage implements OnInit {
 
     for (const msg of this.messages) {
       const topic = this.cleanConversationTopic(msg.subject, msg.conversation_topic);
-      const isGenericOrEmpty = topic === '(Sin asunto)' || topic.length < 4;
-      const key = isGenericOrEmpty
-        ? `single::${msg.id}`
-        : `${msg.ano_fiscal ?? 'na'}::${topic.toLocaleLowerCase('es')}`;
+      const normKey = this.normalizeTopicKey(topic);
+      const isGenericOrEmpty = topic === '(Sin asunto)' || normKey.length < 4;
+      const key = isGenericOrEmpty ? `single::${msg.id}` : `topic::${normKey}`;
       const existing = buckets.get(key);
       if (existing) {
         existing.push(msg);
@@ -1259,9 +1794,11 @@ export class HomePage implements OnInit {
     for (const group of buckets.values()) {
       if (group.length === 1) {
         const single = group[0];
+        const cleanSingleTopic = this.cleanConversationTopic(single.subject, single.conversation_topic);
         consolidated.push({
           ...single,
-          conversation_topic: this.cleanConversationTopic(single.subject, single.conversation_topic),
+          subject: cleanSingleTopic,
+          conversation_topic: cleanSingleTopic,
           thread_count: 1,
           thread_messages: [single],
         });
@@ -1275,8 +1812,17 @@ export class HomePage implements OnInit {
       const newestFirst = [...chronological].reverse();
       const latestMsg = newestFirst[0];
 
-      // Pick the latest incoming message in the thread (newest message NOT sent by admin / NOT in Sent Items)
+      // 1) Prefer the newest incoming message in Bandeja de entrada (not sent by admin)
+      // 2) Then newest message in Bandeja de entrada
+      // 3) Then newest incoming message in any non-Sent folder
+      // 4) Then newest message in any non-Sent folder
       const latestIncomingCandidate =
+        newestFirst.find(
+          (m) =>
+            this.isPrimaryInboxFolder(m.carpeta_origen) &&
+            (!adminEmailLower || m.remitente_email.toLocaleLowerCase('es') !== adminEmailLower),
+        ) ||
+        newestFirst.find((m) => this.isPrimaryInboxFolder(m.carpeta_origen)) ||
         newestFirst.find(
           (m) =>
             (!adminEmailLower || m.remitente_email.toLocaleLowerCase('es') !== adminEmailLower) &&
@@ -1304,8 +1850,11 @@ export class HomePage implements OnInit {
       const mergedCategories = Array.from(mergedCategoriesSet);
       const primaryCategory = mergedCategories[0] ?? null;
 
-      // Prefer the folder of the latest categorized or latest non-Sent message
+      // Prefer Bandeja de entrada if the latest incoming message is there; otherwise prefer latest categorized non-Sent folder
       const preferredFolderMsg =
+        (this.isPrimaryInboxFolder(latestIncomingCandidate.carpeta_origen)
+          ? latestIncomingCandidate
+          : null) ||
         newestFirst.find((m) => !!m.categoria && !this.isSentFolderName(m.carpeta_origen)) ||
         newestFirst.find((m) => !this.isSentFolderName(m.carpeta_origen)) ||
         latestIncomingCandidate;
@@ -1320,8 +1869,8 @@ export class HomePage implements OnInit {
       consolidated.push({
         ...latestIncomingCandidate,
         id: plannedMsg ? plannedMsg.id : latestIncomingCandidate.id,
-        remitente_email: plannedMsg?.remitente_email || latestIncomingCandidate.remitente_email,
-        remitente_nombre: plannedMsg?.remitente_nombre || latestIncomingCandidate.remitente_nombre,
+        remitente_email: latestIncomingCandidate.remitente_email || plannedMsg?.remitente_email || '',
+        remitente_nombre: latestIncomingCandidate.remitente_nombre || plannedMsg?.remitente_nombre,
         subject: cleanTopic,
         conversation_topic: cleanTopic,
         categoria: primaryCategory,
@@ -1336,6 +1885,11 @@ export class HomePage implements OnInit {
         estado_planificacion: plannedMsg?.estado_planificacion,
         outlook_event_id: plannedMsg?.outlook_event_id,
         postergado_por_proyecto: plannedMsg?.postergado_por_proyecto,
+        etapa: plannedMsg?.etapa,
+        es_semana_caida: plannedMsg?.es_semana_caida,
+        historial_etapas: plannedMsg?.historial_etapas,
+        ultimo_lote_notificacion: plannedMsg?.ultimo_lote_notificacion,
+        ultima_notificacion_at: plannedMsg?.ultima_notificacion_at,
         thread_count: group.length,
         thread_messages: newestFirst,
       });
@@ -1347,9 +1901,18 @@ export class HomePage implements OnInit {
 
   private restoreLocalPlans(): void {
     try {
-      const storedRaw = localStorage.getItem(this.localPlansKey);
+      const storageKey = this.getScopedPlansKey();
+      if (!storageKey) {
+        return;
+      }
+      const storedRaw = localStorage.getItem(storageKey) || localStorage.getItem(this.localPlansKeyPrefix);
       if (!storedRaw) {
         return;
+      }
+      // Migrate legacy global key to account-scoped key and remove global key
+      if (!localStorage.getItem(storageKey) && localStorage.getItem(this.localPlansKeyPrefix)) {
+        localStorage.setItem(storageKey, storedRaw);
+        localStorage.removeItem(this.localPlansKeyPrefix);
       }
       const stored: Record<string, Partial<MailItem>> = JSON.parse(storedRaw);
       const byTopic = new Map<string, Partial<MailItem>>();
@@ -1387,6 +1950,11 @@ export class HomePage implements OnInit {
           estado_planificacion: plan.estado_planificacion,
           outlook_event_id: plan.outlook_event_id,
           postergado_por_proyecto: plan.postergado_por_proyecto,
+          etapa: plan.etapa ?? item.etapa,
+          es_semana_caida: plan.es_semana_caida ?? item.es_semana_caida,
+          historial_etapas: plan.historial_etapas ?? item.historial_etapas,
+          ultimo_lote_notificacion: plan.ultimo_lote_notificacion ?? item.ultimo_lote_notificacion,
+          ultima_notificacion_at: plan.ultima_notificacion_at ?? item.ultima_notificacion_at,
         };
       });
 
@@ -1492,20 +2060,24 @@ export class HomePage implements OnInit {
       this.rebuildGroupedMessages();
       this.usingDemoData = false;
       this.currentPage = 1;
-      try {
-        const batchesResp = await firstValueFrom(
-          this.http.get<{ items: SentBatchRecord[] }>(`${this.apiUrl}/planificacion/envios`, {
-            withCredentials: true,
-          }),
-        );
-        this.sentBatches = [...(batchesResp.items ?? [])].reverse();
-      } catch {
-        // ignore if batches endpoint fails
-      }
+      await this.loadSentBatches();
     } catch (error: unknown) {
       this.errorMessage = this.getApiError(error, 'No se pudieron cargar los mensajes.');
     } finally {
       this.loading = false;
+    }
+  }
+
+  private async loadSentBatches(): Promise<void> {
+    try {
+      const batchesResp = await firstValueFrom(
+        this.http.get<{ items: SentBatchRecord[] }>(`${this.apiUrl}/planificacion/envios`, {
+          withCredentials: true,
+        }),
+      );
+      this.sentBatches = [...(batchesResp.items ?? [])].reverse();
+    } catch {
+      // ignore if batches endpoint fails
     }
   }
 
