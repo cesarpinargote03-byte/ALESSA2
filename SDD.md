@@ -14,7 +14,8 @@ Este documento es el índice maestro de la especificación técnica y de segurid
   - [Feature 3: Generación y Envío de Planificación Excel mediante Outlook](features/03-reenvio-zimbra.md)
   - [Feature 4: Dashboard Operativo y Métricas](features/04-dashboard-metricas.md)
   - [Feature 5: Ciberseguridad y Endurecimiento de la Plataforma (`SEC-01` a `SEC-12`)](features/05-ciberseguridad-y-endurecimiento.md)
-- [Plan: arquitectura, datos y contratos de API](PLAN.md)
+  - [Feature 6: Arquitectura Modular Comercializable, Base de Datos y Escalabilidad (`M0` a `M4`)](features/06-arquitectura-modular-y-escalabilidad.md)
+- [Plan: arquitectura, base de datos, patrones y contratos de API](PLAN.md)
 - [Tasks: hitos, tareas y dependencias](TASKS.md)
 - [Backend: guía de desarrollo local](backend/README.md)
 - [Frontend: guía de desarrollo local](outlook-zimbra-frontend/README.md)
@@ -42,6 +43,9 @@ Este documento es el índice maestro de la especificación técnica y de segurid
 4. **Identidad Visual Vectorial y Arquitectura CSS Desacoplada ([Feature 4](features/04-dashboard-metricas.md)):**
    - Ícono oficial en formato vectorial (`favicon.svg`) y sistema de diseño **Swiss Sapphire** en 3 capas con Modo Noche Operativo (`body.dark`).
    - Clases HTML y variables CSS independientes por cada componente para garantizar escalabilidad visual.
+5. **Arquitectura Modular Comercializable (*Plug & Play*), Base de Datos Dual y Escalabilidad ([Feature 6](features/06-arquitectura-modular-y-escalabilidad.md)):**
+   - Diseño en **5 módulos desacoplados (`M0` Core Auth/Security, `M1` Bandeja & Triaje Semántico, `M2` Planificación & Ciclo de Vida, `M3` Motor Excel OpenXML & Scheduler Outlook, `M4` Conector Masivo SMTP/Zimbra)** que pueden comercializarse como suite completa o venderse por separado.
+   - **Persistencia Dual-Tier:** Opera sin costo de infraestructura adicional sobre **JSON Document Store transaccional** (`backend/data/planning_state.json`), **bóveda cifrada Fernet + FileLock** (`backend/data/msal_cache.bin`), **MAPI local `.ost`/`.pst`** y **`localStorage` aislado por cuenta**, e incluye el driver **`psycopg[binary]>=3.2` (PostgreSQL)** en `backend/pyproject.toml` para escalamiento multiusuario empresarial.
 
 ## Condiciones Obligatorias de Ciberseguridad (`SEC-01` a `SEC-12`)
 

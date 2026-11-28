@@ -14,10 +14,11 @@ Interfaz web de **Umbral Pro** construida con **Ionic y Angular 20**. Implementa
   - Filas de servicio restablecido (`.email-row-success`) con borde izquierdo verde esmeralda (`#10B981`) e icono `✓`.
 - **Clases HTML/SCSS Descentralizadas:**
   - Cada columna y elemento de celda tiene su propia clase independiente en `src/app/home/home.page.scss` (`.col-head-*`, `.col-cell-*`, `.sender-box`, `.sender-name`, `.sender-email`, `.subject-box`, `.subject-title`, `.subject-subtitle`, `.folder-name`, `.received-date`).
-- **Planificación Semanal y Vista Previa Excel Helpdesk:**
-  - Selector de semanas del año (`YYYY-Www`) con indicador de ocupación (`[X/4 cupos]`) y bloqueo automático al alcanzar 4 solicitudes en una misma semana.
-  - Campo **Postergado por proyecto** editable al planificar y en la hoja previa.
-  - Modal **Vista Previa y Aprobación de Envío** que muestra el logo oficial (`src/assets/logo-helpdesk.png`) en `A1:B3` y las columnas `SEMANA | POSTERGADO POR PROYECTO | USUARIO | CORREO | ASUNTO` con edición en vivo antes de descargar el `.xlsx`, abrir el borrador en Outlook o aprobar el envío.
+- **Planificación Semanal, Ciclo de Vida por Etapas y Vista Previa Excel Helpdesk:**
+  - Selector de semanas del año (`YYYY-Www`) con indicador de ocupación (`[X/4 cupos]`) y bloqueo automático al alcanzar 4 solicitudes activas en una misma semana.
+  - **4 Píldoras de Etapa (*Progressive Disclosure*):** `📅 1. En Planificación`, `⚠️ Semana Caída`, `🛠️ 2. En Desarrollo` y `🚀 3. En Producción`, con transición inmediata sin obligar a enviar correo, filtro por semana, selección por *checkboxes* y panel de acciones alineado al final de **DETALLE DE SOLICITUD — OUTLOOK** (incluyendo el botón **`🗑 Quitar de semana o postergación`**).
+  - **Control de Cola en `Envíos Outlook`:** Visualización de envíos realizados y programados con botones **"🚀 Enviar ahora"**, **"↻ Reenviar"** y **"×"** (Cancelar).
+  - Modal **Vista Previa y Aprobación de Envío** que muestra el logo oficial (`src/assets/logo-helpdesk.png`) en `A1:B3` y las columnas `SEMANA | POSTERGADO POR PROYECTO | USUARIO | CORREO | ASUNTO` con edición en vivo y registro opcional de cambio de etapa al enviar o programar el correo.
 
 ## Desarrollo local
 

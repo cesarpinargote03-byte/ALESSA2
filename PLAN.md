@@ -1,12 +1,33 @@
 # Plan técnico
 
-## Arquitectura implementada
+## 1. Arquitectura Modular, Patrones y Frameworks
 
-- **Frontend (`outlook-zimbra-frontend`):** Aplicación Ionic/Angular 20 con el sistema de diseño **Umbral Pro — Swiss Sapphire** (superficies en 3 capas + Modo Noche), triaje visual semántico de alertas, bandeja paginada con scroll independiente, planificación por semana ISO (máximo 4 solicitudes por semana) y modal de vista previa y aprobación del archivo **Excel Helpdesk (`.xlsx`)**.
-- **Backend (`backend`):** Servicio FastAPI con soporte dual de integración Outlook:
-  - **Modo Local MAPI (`OUTLOOK_MODE=local`):** Lectura de alta velocidad de todas las cuentas, carpetas y subcarpetas de Outlook Desktop mediante `Folder.GetTable().GetArray()`, creación de eventos en calendario con `pywintypes.Time` y generación/envío de reportes en Excel `.xlsx` con logo incrustado.
-  - **Modo Microsoft Graph (`OUTLOOK_MODE=graph`):** OAuth 2.0 mediante MSAL con caché persistente cifrada con `Fernet`.
-- **Seguridad de sesiones, cabeceras y secretos:** Cookie de sesión firmada (`HttpOnly`), cabeceras de seguridad HTTP (`X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Cache-Control: no-store`), neutralización de fórmulas en Excel, limpieza inmediata de temporales y exclusión estricta de `.env`, `*.docx`, `*.xlsx` y cachés en `.gitignore`.
+- **Estilo Arquitectónico:** **Monolito Modular Desacoplado (API-First Headless Backend + SPA Frontend)** diseñado para venderse como **suite completa o por módulos independientes (`M0` a `M4`)** y escalar desde una estación de trabajo local hasta un servidor corporativo.
+- **Patrones de Diseño Implementados:**
+  - *Application Factory Pattern* (`create_app()` en `backend/app/main.py`).
+  - *Service Layer & Dependency Injection Pattern* (`Depends(get_auth_service)`, `Depends(get_outlook_service)`, `Depends(get_zimbra_service)`, `Depends(require_graph_access_token)`).
+  - *Dual-Adapter / Strategy Pattern* (`OUTLOOK_MODE=local` vía COM/MAPI `pywin32` vs. `OUTLOOK_MODE=graph` vía Microsoft Graph OAuth 2.0 `msal` + `httpx`).
+  - *Background Daemon Scheduler Pattern* (`umbral-outlook-scheduler` con `threading.Lock` para despacho automático cada 12 segundos).
+  - *Encrypted Repository Pattern* (`EncryptedTokenCache` con `Fernet` + `FileLock`).
+- **Frontend (`outlook-zimbra-frontend`):**
+  - **Frameworks y Librerías (`package.json`):** Angular `20.3.34` (Standalone Components), Ionic Framework `^8.8.19`, Capacitor `^7.0.0`, RxJS `~7.8.0`, TypeScript `~5.9.3` y Vitest `^3.2.4`.
+  - **Rutas y Vistas Modulares (`src/app/app.routes.ts` y `HomePage`):** Ruta principal `/home` (con redirección automática desde `/`) y 5 vistas desacopladas (`inbox`, `planning`, `batches`, `overview`, `settings`) con el sistema de diseño **Umbral Pro — Swiss Sapphire** (3 capas + Modo Noche).
+- **Backend (`backend`):**
+  - **Frameworks y Librerías (`pyproject.toml`):** Python `>=3.11`, FastAPI `>=0.115,<1`, Uvicorn `>=0.34,<1`, Pydantic Settings `>=2.7,<3`, Cryptography `>=44,<47` (`Fernet`), Filelock `>=3.17,<4`, ItsDangerous `>=2.2,<3`, HTTPX `>=0.28,<1`, MSAL `>=1.31,<2`, Email-Validator `>=2.2,<3`, PyWin32 `>=308` (Windows COM/MAPI) y **Psycopg Binary `>=3.2,<4`** (conector PostgreSQL para escalamiento multiusuario).
+- **Motor de Base de Datos y Persistencia (Dual-Tier Storage):**
+  1. **Almacenamiento Local-First (Edición Workstation sin servidor DB externo):**
+     - **Base de datos documental JSON (`backend/data/planning_state.json`):** Persiste `planned_by_message` (asignaciones semanales, postergaciones, `etapa`, `es_semana_caida`, `historial_etapas`, `ultimo_lote_notificacion`) y `sent_batches` (cola del scheduler e historial de lotes enviados).
+     - **Bóveda criptográfica de tokens (`backend/data/msal_cache.bin`):** Cifrada con **Fernet (AES-128-CBC + HMAC-SHA256)** y bloqueada contra condiciones de carrera mediante `filelock.FileLock`.
+     - **Almacén nativo de correo y calendario:** Base de datos MAPI local de Outlook (`.ost`/`.pst`) o buzón Exchange Online.
+     - **Caché de estado en navegador:** `localStorage` aislado por cuenta autenticada (`umbral_planned_messages_v1:<email>`).
+  2. **Almacenamiento Relacional Escalable (Edición Enterprise Multi-Operador):**
+     - Preparado con **`psycopg[binary]>=3.2` (PostgreSQL)** en `backend/pyproject.toml` para migrar `_load_persisted_state()` / `_save_persisted_state()` a tablas relacionales sin alterar los contratos de la API ni el frontend.
+- **Catálogo de Módulos Comercializables (`Plug & Play`):**
+  - **`M0` — Core Auth & Security Kernel:** `/health` y `/api/v1/auth/*` (`SEC-01` a `SEC-12`).
+  - **`M1` — Bandeja Inteligente & Triaje Semántico:** `/api/v1/outlook/sync`, `/api/v1/outlook/filtros`, `/api/v1/correos`.
+  - **`M2` — Planificación Semanal & Ciclo de Vida (`Planificación → Semana Caída → Desarrollo → Producción`):** `/api/v1/planificacion`, `/asignar`, `/postergar`, `/cambiar-etapa`, `/eliminar`.
+  - **`M3` — Motor Excel OpenXML Marca Blanca & Scheduler Outlook:** `/api/v1/planificacion/excel`, `/enviar-excel`, `/envios`, `/envios/{batch_id}/enviar-ahora`, `/envios/{batch_id}/cancelar`.
+  - **`M4` — Conector Masivo SMTP / Zimbra:** `/api/v1/zimbra/reenvio-masivo` y `/api/v1/zimbra/reenvio-masivo/{batch_id}`.
 
 ## Modelo de datos de Solicitud y Planificación
 
@@ -53,3 +74,4 @@
 - `GET /api/v1/planificacion/envios`: devuelve el historial persistido de lotes y notificaciones enviadas o programadas desde Outlook.
 - `POST /api/v1/planificacion/envios/{batch_id}/enviar-ahora`: despacha inmediatamente por Outlook COM un lote programado o previo, resolviendo destinatarios (`ResolveAll()`), limpiando borradores no enviados en Bandeja de salida y ejecutando `SendAndReceive(False)`.
 - `POST /api/v1/planificacion/envios/{batch_id}/cancelar`: cancela un lote programado, elimina cualquier borrador pendiente en la Bandeja de salida de Outlook y lo retira de la cola activa.
+- `POST /api/v1/zimbra/reenvio-masivo` y `GET /api/v1/zimbra/reenvio-masivo/{batch_id}`: módulo independiente (`M4`) para envío por lotes vía SMTP/TLS hacia Zimbra o relays corporativos con validación de destinatarios, reintentos acotados y consulta de estado por lote.

@@ -28,13 +28,20 @@ Plataforma centralizada para sincronizar todas las bandejas y subcarpetas de **M
 - [Backend: configuración y ejecución local](backend/README.md)
 - [Frontend: configuración y ejecución local](outlook-zimbra-frontend/README.md)
 
-## Pila tecnológica
+## Pila tecnológica, Base de Datos y Arquitectura Modular Comercializable
 
-- **IDE:** Visual Studio Code.
-- **Backend:** Python 3.11+, FastAPI, `pywin32` (MAPI local), MSAL, Pydantic Settings y Cryptography (`Fernet`).
-- **Frontend:** Ionic Framework con Angular 20 (Standalone Components).
-- **Generación de Reportes:** Motor OpenXML `.xlsx` nativo en Python (con incrustación proporcional de logo PNG en `xl/drawings/drawing1.xml` y protección contra inyección de fórmulas).
-- **Integraciones de Correo:** Outlook Desktop MAPI (`win32com.client`) y Microsoft Graph para lectura de bandejas, agendamiento en calendario y envío directo de reportes con adjunto `.xlsx`.
+- **Tipo de Arquitectura:** Monolito Modular Desacoplado (API-First Backend + SPA Frontend) con patrones *Application Factory*, *Service Layer + Dependency Injection*, *Dual-Adapter Strategy (`local` MAPI vs `graph`)* y *Background Daemon Scheduler*.
+- **Backend:** Python 3.11+, FastAPI (`>=0.115`), Uvicorn (`>=0.34`), `pywin32` (`>=308`, MAPI/COM local), MSAL (`>=1.31`), HTTPX (`>=0.28`), Pydantic Settings (`>=2.7`), Cryptography (`Fernet`), Filelock, ItsDangerous y `psycopg[binary]` (`>=3.2`).
+- **Frontend:** Ionic Framework `^8.8.19` con Angular `20.3.34` (Standalone Components), Capacitor `^7.0.0`, RxJS `~7.8.0` y TypeScript `~5.9.3`.
+- **Base de Datos y Persistencia (Dual-Tier Storage):**
+  - **Edición Workstation (Zero-DB Local-First):** Base de datos documental JSON (`backend/data/planning_state.json`) para estado de planificación, etapas y cola de envíos; bóveda binaria cifrada con `Fernet` + `FileLock` (`backend/data/msal_cache.bin`) para tokens; almacén MAPI `.ost`/`.pst` de Outlook Desktop; y caché `localStorage` aislada por cuenta (`umbral_planned_messages_v1:<email>`).
+  - **Edición Enterprise (Escalamiento Relacional):** Conector nativo **PostgreSQL (`psycopg[binary]>=3.2`)** incluido en `backend/pyproject.toml` para despliegues multiusuario concurrentes.
+- **Empaquetado Comercial por Módulos (Vendible Completa o por Separado):**
+  - **`M0` — Core Auth & Security Kernel:** Autenticación híbrida MAPI/Graph y seguridad `SEC-01`..`SEC-12`.
+  - **`M1` — Bandeja Inteligente & Triaje Semántico:** Consola de monitoreo de alertas en 0.5s y consolidación multianual de hilos.
+  - **`M2` — Planificación Semanal & Ciclo de Vida de Desarrollo:** Gestión de cupos semanales (máx. 4/semana), detección de `Semana Caída` y flujo `Planificación → Desarrollo → Producción`.
+  - **`M3` — Motor OpenXML Excel Marca Blanca & Scheduler Outlook:** Generador `.xlsx` nativo con logo personalizable y despacho programado automático en segundo plano.
+  - **`M4` — Conector Masivo SMTP / Zimbra:** Módulo independiente (`/api/v1/zimbra/*`) para reenvío masivo por lotes vía SMTP/TLS.
 
 ## Principios de seguridad
 
