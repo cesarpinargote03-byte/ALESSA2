@@ -90,6 +90,17 @@ def create_app(
     app.include_router(outlook_router)
     app.include_router(zimbra_router)
 
+    @app.get("/", tags=["health"])
+    def root() -> dict[str, Any]:
+        return {
+            "service": "Umbral Pro — Outlook API",
+            "status": "ok",
+            "enabled_modules": configured_settings.active_modules,
+            "docs_url": "/docs",
+            "health_url": "/health",
+            "frontend_url": configured_settings.frontend_origin,
+        }
+
     @app.get("/health", tags=["health"])
     def health() -> dict[str, str]:
         return {"status": "ok"}

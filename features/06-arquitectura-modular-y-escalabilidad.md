@@ -35,17 +35,65 @@ La plataforma implementa una estrategia de persistencia en **dos niveles** para 
 
 ---
 
-## 3. Catálogo de Módulos Comercializables (Venta Completa o por Separado)
+## 3. Catálogo de Módulos Comercializables y División Física de Archivos (`M0` a `M4`)
 
-El código está desacoplado para comercializarse bajo **3 modalidades de licenciamiento**: **Módulos Individuales**, **Edición Profesional (Workstation)** o **Suite Empresarial Completa**:
+El código está dividido físicamente tanto en el backend (`backend/app/`) como en el frontend (`outlook-zimbra-frontend/src/app/`) para comercializarse bajo **3 modalidades de licenciamiento** (**Módulos Individuales**, **Edición Profesional Workstation** o **Suite Empresarial Completa**) y activarse dinámicamente mediante la variable `ENABLED_MODULES=M0,M1,M2,M3,M4`:
 
-| ID | Módulo Comercial | Paquetes / Rutas Asociadas | Valor Comercial (Vendible por Separado) |
-|---|---|---|---|
-| **`M0`** | **Core Auth & Security Kernel** *(Base incluida en toda edición)* | `backend/app/config.py`, `backend/app/main.py`, `backend/app/auth/*` (`/api/v1/auth/*`, `/health`) | Conector híbrido Windows MAPI / Microsoft Graph + controles de ciberseguridad `SEC-01` a `SEC-12`. |
-| **`M1`** | **Bandeja Inteligente & Triaje Semántico NOC/Helpdesk** | `POST /api/v1/outlook/sync`, `GET /api/v1/outlook/filtros`, `GET /api/v1/correos` + Vista `inbox` | Se puede vender de forma independiente como **Consola de Triaje y Monitoreo de Alertas** (detección en 0.5s de caídas/recuperaciones y consolidación multianual de hilos `💬 N en hilo`). |
-| **`M2`** | **Planificación Semanal & Ciclo de Vida de Desarrollo** | `GET /api/v1/planificacion`, `POST /api/v1/planificacion/asignar`, `/postergar`, `/cambiar-etapa`, `/eliminar` + Vista `planning` | Se puede vender como **Gestor de Capacidad y Seguimiento de Requerimientos** (tope configurable de N solicitudes/semana, detección de **Semana Caída**, flujo `Planificación → Desarrollo → Producción` y agendamiento en Calendario Outlook). |
-| **`M3`** | **Motor OpenXML Excel Marca Blanca & Scheduler Outlook** | `POST /api/v1/planificacion/excel`, `/enviar-excel`, `GET /api/v1/planificacion/envios`, `POST .../enviar-ahora`, `.../cancelar` + Vista `batches` | Se puede vender como **Automatizador de Reportes Ejecutivos y Despacho Programado** (generador `.xlsx` nativo sin requerir Microsoft Excel instalado, logo personalizable por cliente en `src/assets/logo-helpdesk.png` y envío programado desatendido). |
-| **`M4`** | **Conector de Distribución Masiva SMTP / Zimbra** | `backend/app/zimbra/*` (`POST /api/v1/zimbra/reenvio-masivo`, `GET /api/v1/zimbra/reenvio-masivo/{batch_id}`) | Add-on independiente para organizaciones que utilizan **Zimbra Collaboration Suite** o relays SMTP estándar para notificaciones masivas con control de lotes y TLS estricto. |
+| ID | Módulo Comercial | Archivos Físicos en Backend (`backend/app/`) | Archivos Físicos en Frontend (`outlook-zimbra-frontend/src/app/`) | Valor Comercial (Vendible por Separado) |
+|---|---|---|---|---|
+| **`M0`** | **Core Auth, Modelos & Security Kernel** *(Base obligatoria)* | `config.py` (`ENABLED_MODULES`), `main.py`, `auth/cache.py`, `auth/service.py`, `auth/routes.py`, `outlook/common.py`, `outlook/service.py` | `core/models/umbral.models.ts`, `app.routes.ts`, `home/home.page.ts` | Conector híbrido Windows MAPI / Microsoft Graph, modelos de dominio y controles de ciberseguridad `SEC-01` a `SEC-12`. |
+| **`M1`** | **Bandeja Inteligente & Triaje Semántico NOC/Helpdesk** | `outlook/m1_inbox_sync.py` (`OutlookInboxSyncMixin`) + rutas `/api/v1/outlook/sync`, `/filtros`, `/correos` | `modules/m1-inbox/inbox-triage.util.ts` + Vista `inbox` en `home.page.html` | Se puede vender de forma independiente como **Consola de Triaje y Monitoreo de Alertas** (detección en 0.5s de caídas/recuperaciones y consolidación multianual de hilos `💬 N en hilo`). |
+| **`M2`** | **Planificación Semanal & Ciclo de Vida de Desarrollo** | `outlook/m2_planning_lifecycle.py` (`OutlookPlanningLifecycleMixin`) + rutas `/api/v1/planificacion`, `/asignar`, `/postergar`, `/cambiar-etapa`, `/eliminar` | `modules/m2-planning/planning-lifecycle.util.ts` + Vista `planning` en `home.page.html` | Se puede vender como **Gestor de Capacidad y Seguimiento de Requerimientos** (tope configurable de 4 solicitudes/semana, detección de **Semana Caída**, flujo `Planificación → Desarrollo → Producción` y agendamiento en Calendario Outlook). |
+| **`M3`** | **Motor OpenXML Excel Marca Blanca & Scheduler Outlook** | `outlook/m3_excel_scheduler.py` (`OutlookExcelSchedulerMixin`) + rutas `/api/v1/planificacion/excel`, `/enviar-excel`, `/envios`, `.../enviar-ahora`, `.../cancelar` | `modules/m3-excel-batches/excel-schedule.util.ts` + Vista `batches` y modal Excel en `home.page.html` | Se puede vender como **Automatizador de Reportes Ejecutivos y Despacho Programado** (generador `.xlsx` nativo sin requerir Microsoft Excel instalado, logo marca blanca en `src/assets/logo-helpdesk.png` y envío programado desatendido). |
+| **`M4`** | **Conector de Distribución Masiva SMTP / Zimbra** | `zimbra/schemas.py`, `zimbra/service.py`, `zimbra/routes.py` (`/api/v1/zimbra/reenvio-masivo`) | Integrable mediante API REST `/api/v1/zimbra/*` | Add-on independiente para organizaciones que utilizan **Zimbra Collaboration Suite** o relays SMTP estándar para notificaciones masivas con control de lotes y TLS estricto. |
+
+### Estructura Física de Carpetas y Archivos por Módulo
+
+```text
+d:\proyectos personales\
+├── backend/
+│   ├── .env.example                           # Define OUTLOOK_MODE y ENABLED_MODULES=M0,M1,M2,M3,M4
+│   ├── pyproject.toml                         # Dependencias FastAPI, pywin32, cryptography, psycopg[binary]
+│   ├── app/
+│   │   ├── config.py                          # [M0] Validación Pydantic + propiedad active_modules
+│   │   ├── main.py                            # [M0] Application Factory, SecurityHeadersMiddleware y GET /
+│   │   ├── auth/                              # [M0] Autenticación Híbrida MAPI Local / Microsoft Graph OAuth
+│   │   │   ├── cache.py                       #      Bóveda cifrada Fernet + FileLock (msal_cache.bin)
+│   │   │   ├── service.py                     #      MicrosoftAuthService (SEC-08 fail-closed)
+│   │   │   └── routes.py                      #      /api/v1/auth/login-local, /login, /callback, /status, /logout
+│   │   ├── outlook/                           # [M1 + M2 + M3] Paquete Modular Outlook & Helpdesk
+│   │   │   ├── common.py                      # [M0] Constantes MAPI, normalización de hilos y OutlookGraphError
+│   │   │   ├── m1_inbox_sync.py               # [M1] OutlookInboxSyncMixin (lectura MAPI/Graph y filtros)
+│   │   │   ├── m2_planning_lifecycle.py       # [M2] OutlookPlanningLifecycleMixin (4 cupos, etapas, calendario)
+│   │   │   ├── m3_excel_scheduler.py          # [M3] OutlookExcelSchedulerMixin (OpenXML .xlsx + daemon scheduler)
+│   │   │   ├── service.py                     # [M0] Fachada OutlookGraphService + persistencia planning_state.json
+│   │   │   ├── schemas.py                     #      Contratos Pydantic de entrada/salida para M1, M2 y M3
+│   │   │   └── routes.py                      #      Controladores HTTP /api/v1/outlook/*, /correos y /planificacion/*
+│   │   └── zimbra/                            # [M4] Conector Independiente SMTP / Zimbra
+│   │       ├── schemas.py                     #      Contratos BulkForwardRequest y BulkForwardStatusResponse
+│   │       ├── service.py                     #      ZimbraSMTPService con TLS y cota FIFO (_MAX_STORED_BATCHES=500)
+│   │       └── routes.py                      #      /api/v1/zimbra/reenvio-masivo
+│   └── tests/
+│       └── test_auth.py                       # Suite de 13 pruebas automatizadas (M0..M4 y SEC-01..SEC-12)
+│
+└── outlook-zimbra-frontend/
+    └── src/
+        └── app/
+            ├── core/
+            │   └── models/
+            │       └── umbral.models.ts       # [M0] Interfaces MailItem, StageHistory, ExcelPreviewRow, SentBatchRecord
+            ├── modules/
+            │   ├── m1-inbox/
+            │   │   └── inbox-triage.util.ts   # [M1] Consolidación multianual de hilos y triaje semántico (fallo/éxito)
+            │   ├── m2-planning/
+            │   │   └── planning-lifecycle.util.ts # [M2] Cálculo de semanas ISO, Semana Caída y badges de planificación
+            │   └── m3-excel-batches/
+            │       └── excel-schedule.util.ts # [M3] Presets de programación horaria y etiquetas de despacho diferido
+            └── home/
+                ├── home.page.ts               # [M0..M3] Orquestador de estado Angular 20 Standalone
+                ├── home.page.html             #          Vistas modulares (inbox, planning, batches, overview, settings)
+                └── home.page.scss             #          Sistema de diseño Swiss Sapphire (3 capas + Modo Noche)
+```
 
 ---
 

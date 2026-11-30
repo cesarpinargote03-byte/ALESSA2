@@ -5,164 +5,37 @@ import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import localeEs from '@angular/common/locales/es';
 import { environment } from '../../environments/environment';
+import {
+  ExcelPreviewRow,
+  MailItem,
+  PlanningStageTab,
+  SentBatchRecord,
+  WeekOption,
+  WorkspaceView,
+} from '../core/models/umbral.models';
+import {
+  cleanConversationTopic as m1CleanConversationTopic,
+  consolidateMailThreads as m1ConsolidateMailThreads,
+  getMessageSemanticStatus as m1GetMessageSemanticStatus,
+  normalizeTopicKey as m1NormalizeTopicKey,
+  SAMPLE_MESSAGES,
+} from '../modules/m1-inbox/inbox-triage.util';
+import {
+  buildUpcomingWeeks as m2BuildUpcomingWeeks,
+  computeWeekRangeFromIso as m2ComputeWeekRangeFromIso,
+  deriveNameFromEmail as m2DeriveNameFromEmail,
+  extractWeekNumber as m2ExtractWeekNumber,
+  formatPlanBadge as m2FormatPlanBadge,
+  formatShortDate as m2FormatShortDate,
+  isFallenWeekItem as m2IsFallenWeekItem,
+} from '../modules/m2-planning/planning-lifecycle.util';
+import {
+  buildPresetDateTime as m3BuildPresetDateTime,
+  formatScheduledLabel as m3FormatScheduledLabel,
+  SchedulePresetKey,
+} from '../modules/m3-excel-batches/excel-schedule.util';
 
 registerLocaleData(localeEs);
-
-type PlanningStageTab = 'planificacion' | 'caida' | 'desarrollo' | 'produccion';
-
-interface StageHistory {
-  planificacion_at?: string | null;
-  caida_at?: string | null;
-  desarrollo_at?: string | null;
-  produccion_at?: string | null;
-}
-
-interface MailItem {
-  id: string;
-  subject: string;
-  conversation_topic?: string;
-  remitente_email: string;
-  remitente_nombre?: string;
-  categoria: string | null;
-  categorias?: string[];
-  ano_fiscal: number | null;
-  carpeta_origen: string;
-  received_at: string;
-  semana_planificada_inicio?: string;
-  semana_planificada_fin?: string;
-  semana_iso?: string;
-  semana_numero?: number;
-  estado_planificacion?: string;
-  outlook_event_id?: string;
-  postergado_por_proyecto?: string;
-  etapa?: PlanningStageTab;
-  es_semana_caida?: boolean;
-  historial_etapas?: StageHistory;
-  ultimo_lote_notificacion?: string;
-  ultima_notificacion_at?: string;
-  thread_count?: number;
-  thread_messages?: MailItem[];
-}
-
-interface ExcelPreviewRow {
-  message_id: string;
-  semana: string;
-  postergado_por_proyecto: string;
-  usuario: string;
-  correo: string;
-  asunto: string;
-}
-
-interface SentBatchRecord {
-  batch_id: string;
-  created_at: string;
-  scheduled_for?: string | null;
-  subject: string;
-  recipients: string[];
-  cc_recipients: string[];
-  rows_count: number;
-  filename: string;
-  status: string;
-  rows: ExcelPreviewRow[];
-}
-
-interface WeekOption {
-  isoWeek: string;       // e.g. "2026-W44"
-  weekNumber: number;    // e.g. 44
-  year: number;          // e.g. 2026
-  startDate: string;     // YYYY-MM-DD (Monday)
-  endDate: string;       // YYYY-MM-DD (Friday)
-  label: string;         // e.g. "Semana 44 · 26 oct – 30 oct 2026 (Esta semana)"
-  shortRange: string;    // e.g. "26 oct – 30 oct"
-}
-
-type WorkspaceView = 'overview' | 'inbox' | 'planning' | 'batches' | 'settings';
-
-const SAMPLE_MESSAGES: MailItem[] = [
-  {
-    id: 'demo-1',
-    subject: 'Solicitud de revisión presupuestaria — sede norte',
-    remitente_email: 'mariana.rojas@institucion.cl',
-    categoria: 'Presupuesto',
-    ano_fiscal: 2026,
-    carpeta_origen: 'Bandeja de entrada',
-    received_at: '2026-10-24T08:42:00-05:00',
-  },
-  {
-    id: 'demo-2',
-    subject: 'Actualización de antecedentes para convenio',
-    remitente_email: 'pablo.munoz@institucion.cl',
-    categoria: 'Convenios',
-    ano_fiscal: 2026,
-    carpeta_origen: 'Bandeja de entrada',
-    received_at: '2026-10-24T08:16:00-05:00',
-  },
-  {
-    id: 'demo-3',
-    subject: 'Consulta sobre disponibilidad de fondos',
-    remitente_email: 'camila.soto@institucion.cl',
-    categoria: 'Finanzas',
-    ano_fiscal: 2026,
-    carpeta_origen: 'Solicitudes',
-    received_at: '2026-10-23T16:35:00-05:00',
-  },
-  {
-    id: 'demo-4',
-    subject: 'Documentación complementaria proyecto regional',
-    remitente_email: 'diego.fuentes@institucion.cl',
-    categoria: 'Proyectos',
-    ano_fiscal: 2026,
-    carpeta_origen: 'Solicitudes',
-    received_at: '2026-10-23T14:08:00-05:00',
-  },
-  {
-    id: 'demo-5',
-    subject: 'Re: Plan anual de adquisiciones',
-    remitente_email: 'valentina.perez@institucion.cl',
-    categoria: 'Adquisiciones',
-    ano_fiscal: 2026,
-    carpeta_origen: 'Bandeja de entrada',
-    received_at: '2026-10-22T11:22:00-05:00',
-  },
-  {
-    id: 'demo-6',
-    subject: 'Solicitud de ajuste de cronograma',
-    remitente_email: 'francisco.vera@institucion.cl',
-    categoria: 'Planificación',
-    ano_fiscal: 2025,
-    carpeta_origen: 'Archivo',
-    received_at: '2026-10-21T09:12:00-05:00',
-  },
-  {
-    id: 'demo-7',
-    subject: 'Informe de avance del segundo trimestre',
-    remitente_email: 'sofia.contreras@institucion.cl',
-    categoria: 'Informes',
-    ano_fiscal: 2025,
-    carpeta_origen: 'Bandeja de entrada',
-    received_at: '2026-10-20T15:49:00-05:00',
-  },
-  {
-    id: 'demo-8',
-    subject: 'Solicitud de certificación presupuestaria',
-    remitente_email: 'andres.silva@institucion.cl',
-    categoria: 'Presupuesto',
-    ano_fiscal: 2025,
-    carpeta_origen: 'Solicitudes',
-    received_at: '2026-10-20T10:03:00-05:00',
-  },
-  {
-    id: 'demo-9',
-    subject: 'Antecedentes para cierre de convenio',
-    remitente_email: 'paula.torres@institucion.cl',
-    categoria: 'Convenios',
-    ano_fiscal: 2025,
-    carpeta_origen: 'Archivo',
-    received_at: '2026-10-19T13:28:00-05:00',
-  },
-];
-
-const SHORT_MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 
 @Component({
   selector: 'app-home',
@@ -371,29 +244,7 @@ export class HomePage implements OnInit {
   }
 
   isFallenWeekItem(item: MailItem): boolean {
-    const stage = item.etapa || 'planificacion';
-    if (stage === 'desarrollo' || stage === 'produccion') {
-      return false;
-    }
-    if (stage === 'caida' || item.es_semana_caida === true) {
-      return true;
-    }
-    if (item.semana_iso === 'POSTERGADO' || item.estado_planificacion === 'Postergado') {
-      return false;
-    }
-    const todayIso = this.toIsoDateString(new Date());
-    if (item.semana_planificada_fin && item.semana_planificada_fin.length >= 10) {
-      if (item.semana_planificada_fin.slice(0, 10) < todayIso) {
-        return true;
-      }
-    }
-    const currentIsoWeek = this.availableWeeks[0]?.isoWeek;
-    if (currentIsoWeek && item.semana_iso && /^\d{4}-W\d{2}$/i.test(item.semana_iso)) {
-      if (item.semana_iso.toUpperCase() < currentIsoWeek.toUpperCase()) {
-        return true;
-      }
-    }
-    return false;
+    return m2IsFallenWeekItem(item, this.availableWeeks[0]?.isoWeek);
   }
 
   get stagePlanificacionMessages(): MailItem[] {
@@ -581,28 +432,7 @@ export class HomePage implements OnInit {
   }
 
   getMessageSemanticStatus(message: MailItem): 'failure' | 'success' | 'neutral' {
-    const subj = (message.subject || '').toLocaleLowerCase('es');
-    if (
-      subj.includes('failure') ||
-      subj.includes('fallo') ||
-      subj.includes('error') ||
-      subj.includes('caída') ||
-      subj.includes('caida') ||
-      subj.includes('cierre inesperado') ||
-      subj.includes('critical') ||
-      subj.includes('down')
-    ) {
-      return 'failure';
-    }
-    if (
-      subj.includes('success') ||
-      subj.includes('restablecido') ||
-      subj.includes('recovered') ||
-      subj.includes('resuelto')
-    ) {
-      return 'success';
-    }
-    return 'neutral';
+    return m1GetMessageSemanticStatus(message);
   }
 
   toggleDarkMode(): void {
@@ -814,15 +644,7 @@ export class HomePage implements OnInit {
   }
 
   deriveNameFromEmail(email: string): string {
-    const localPart = (email || '').split('@')[0].trim();
-    if (!localPart) {
-      return '';
-    }
-    return localPart
-      .split(/[._-]+/)
-      .filter(Boolean)
-      .map((word) => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
-      .join(' ');
+    return m2DeriveNameFromEmail(email);
   }
 
   onRecipientEmailChange(newEmail: string): void {
@@ -889,29 +711,11 @@ export class HomePage implements OnInit {
   }
 
   formatPlanBadge(message: MailItem): string {
-    if (!message.semana_planificada_inicio) {
-      return '';
-    }
-    if (
-      message.semana_iso === 'POSTERGADO' ||
-      message.semana_planificada_inicio === 'POSTERGADO' ||
-      message.estado_planificacion === 'Postergado'
-    ) {
-      return 'POSTERGADO';
-    }
-    const start = this.formatShortDate(message.semana_planificada_inicio);
-    const end = message.semana_planificada_fin ? this.formatShortDate(message.semana_planificada_fin) : '';
-    const weekLabel = message.semana_numero ? `Sem. ${message.semana_numero}` : 'Planificado';
-    return end ? `${weekLabel} · ${start} – ${end}` : `${weekLabel} · ${start}`;
+    return m2FormatPlanBadge(message);
   }
 
   formatShortDate(isoDate: string): string {
-    const parts = isoDate.slice(0, 10).split('-').map(Number);
-    if (parts.length !== 3 || parts.some(isNaN)) {
-      return isoDate;
-    }
-    const [, month, day] = parts;
-    return `${day} ${SHORT_MONTHS[(month - 1) % 12]}`;
+    return m2FormatShortDate(isoDate);
   }
 
   async savePlan(notifyMode: 'none' | 'display' | 'send' = 'none'): Promise<void> {
@@ -1424,38 +1228,13 @@ export class HomePage implements OnInit {
     this.openStageNotificationModal(this.eligibleStageMessages, this.selectedStageTab);
   }
 
-  buildPresetDateTime(preset: 'tomorrow8am' | 'nextMonday8am' | 'today5pm' | 'in2Hours'): string {
-    const now = new Date();
-    const target = new Date(now.getTime());
-
-    if (preset === 'tomorrow8am') {
-      target.setDate(target.getDate() + 1);
-      target.setHours(8, 0, 0, 0);
-    } else if (preset === 'nextMonday8am') {
-      const day = target.getDay(); // 0=Sun, 1=Mon...
-      const daysUntilMonday = day === 0 ? 1 : day === 1 && target.getHours() < 8 ? 0 : 8 - day;
-      target.setDate(target.getDate() + daysUntilMonday);
-      target.setHours(8, 0, 0, 0);
-    } else if (preset === 'today5pm') {
-      target.setHours(17, 0, 0, 0);
-      if (target <= now) {
-        target.setDate(target.getDate() + 1);
-      }
-    } else if (preset === 'in2Hours') {
-      target.setHours(target.getHours() + 2, 0, 0, 0);
-    }
-
-    const yyyy = target.getFullYear();
-    const mm = String(target.getMonth() + 1).padStart(2, '0');
-    const dd = String(target.getDate()).padStart(2, '0');
-    const hh = String(target.getHours()).padStart(2, '0');
-    const min = String(target.getMinutes()).padStart(2, '0');
-    return `${yyyy}-${mm}-${dd}T${hh}:${min}`;
+  buildPresetDateTime(preset: SchedulePresetKey): string {
+    return m3BuildPresetDateTime(preset);
   }
 
   applySchedulePreset(
     scope: 'excel' | 'planner',
-    preset: 'tomorrow8am' | 'nextMonday8am' | 'today5pm' | 'in2Hours',
+    preset: SchedulePresetKey,
   ): void {
     const value = this.buildPresetDateTime(preset);
     if (scope === 'excel') {
@@ -1468,21 +1247,7 @@ export class HomePage implements OnInit {
   }
 
   formatScheduledLabel(isoLocal: string): string {
-    if (!isoLocal) {
-      return '';
-    }
-    const d = new Date(isoLocal);
-    if (Number.isNaN(d.getTime())) {
-      return isoLocal;
-    }
-    const weekdays = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
-    const dayName = weekdays[d.getDay()];
-    const dayNum = d.getDate();
-    const month = SHORT_MONTHS[d.getMonth()];
-    const year = d.getFullYear();
-    const hh = String(d.getHours()).padStart(2, '0');
-    const mm = String(d.getMinutes()).padStart(2, '0');
-    return `${dayName} ${dayNum} ${month} ${year}, ${hh}:${mm}`;
+    return m3FormatScheduledLabel(isoLocal);
   }
 
   private syncExcelPreviewEditsToPlan(): void {
@@ -1741,162 +1506,15 @@ export class HomePage implements OnInit {
   }
 
   private cleanConversationTopic(rawSubject: string, rawTopic?: string): string {
-    const base = (rawTopic || rawSubject || '').trim();
-    const cleaned = base.replace(HomePage.REPLY_PREFIX_RE, '').trim();
-    return cleaned || base || '(Sin asunto)';
-  }
-
-  private isSentFolderName(folderPath: string): boolean {
-    const lower = (folderPath || '').toLocaleLowerCase('es');
-    return (
-      lower.includes('elementos enviados') ||
-      lower.includes('sent items') ||
-      lower.includes('enviados')
-    );
-  }
-
-  private isPrimaryInboxFolder(folderPath: string): boolean {
-    const lower = (folderPath || '').trim().toLocaleLowerCase('es');
-    return lower === 'bandeja de entrada' || lower === 'inbox';
+    return m1CleanConversationTopic(rawSubject, rawTopic);
   }
 
   private normalizeTopicKey(topic: string): string {
-    return (topic || '')
-      .toLocaleLowerCase('es')
-      .replace(/[.\s]+$/g, '')
-      .replace(/\s+/g, ' ')
-      .trim();
+    return m1NormalizeTopicKey(topic);
   }
 
   private rebuildGroupedMessages(): void {
-    if (!this.messages.length) {
-      this.groupedMessages = [];
-      return;
-    }
-
-    const adminEmailLower = (this.connectedEmail || '').trim().toLocaleLowerCase('es');
-    const buckets = new Map<string, MailItem[]>();
-
-    for (const msg of this.messages) {
-      const topic = this.cleanConversationTopic(msg.subject, msg.conversation_topic);
-      const normKey = this.normalizeTopicKey(topic);
-      const isGenericOrEmpty = topic === '(Sin asunto)' || normKey.length < 4;
-      const key = isGenericOrEmpty ? `single::${msg.id}` : `topic::${normKey}`;
-      const existing = buckets.get(key);
-      if (existing) {
-        existing.push(msg);
-      } else {
-        buckets.set(key, [msg]);
-      }
-    }
-
-    const consolidated: MailItem[] = [];
-    for (const group of buckets.values()) {
-      if (group.length === 1) {
-        const single = group[0];
-        const cleanSingleTopic = this.cleanConversationTopic(single.subject, single.conversation_topic);
-        consolidated.push({
-          ...single,
-          subject: cleanSingleTopic,
-          conversation_topic: cleanSingleTopic,
-          thread_count: 1,
-          thread_messages: [single],
-        });
-        continue;
-      }
-
-      // Sort chronologically from oldest to newest, and newestFirst from latest arrived to oldest
-      const chronological = [...group].sort((a, b) =>
-        (a.received_at || '').localeCompare(b.received_at || ''),
-      );
-      const newestFirst = [...chronological].reverse();
-      const latestMsg = newestFirst[0];
-
-      // 1) Prefer the newest incoming message in Bandeja de entrada (not sent by admin)
-      // 2) Then newest message in Bandeja de entrada
-      // 3) Then newest incoming message in any non-Sent folder
-      // 4) Then newest message in any non-Sent folder
-      const latestIncomingCandidate =
-        newestFirst.find(
-          (m) =>
-            this.isPrimaryInboxFolder(m.carpeta_origen) &&
-            (!adminEmailLower || m.remitente_email.toLocaleLowerCase('es') !== adminEmailLower),
-        ) ||
-        newestFirst.find((m) => this.isPrimaryInboxFolder(m.carpeta_origen)) ||
-        newestFirst.find(
-          (m) =>
-            (!adminEmailLower || m.remitente_email.toLocaleLowerCase('es') !== adminEmailLower) &&
-            !this.isSentFolderName(m.carpeta_origen),
-        ) ||
-        newestFirst.find(
-          (m) => !this.isSentFolderName(m.carpeta_origen),
-        ) ||
-        newestFirst.find(
-          (m) => !adminEmailLower || m.remitente_email.toLocaleLowerCase('es') !== adminEmailLower,
-        ) ||
-        latestMsg;
-
-      // Merge all unique categories across the entire conversation thread (newest first)
-      const mergedCategoriesSet = new Set<string>();
-      for (const m of newestFirst) {
-        if (m.categorias?.length) {
-          for (const c of m.categorias) {
-            if (c) mergedCategoriesSet.add(c);
-          }
-        } else if (m.categoria) {
-          mergedCategoriesSet.add(m.categoria);
-        }
-      }
-      const mergedCategories = Array.from(mergedCategoriesSet);
-      const primaryCategory = mergedCategories[0] ?? null;
-
-      // Prefer Bandeja de entrada if the latest incoming message is there; otherwise prefer latest categorized non-Sent folder
-      const preferredFolderMsg =
-        (this.isPrimaryInboxFolder(latestIncomingCandidate.carpeta_origen)
-          ? latestIncomingCandidate
-          : null) ||
-        newestFirst.find((m) => !!m.categoria && !this.isSentFolderName(m.carpeta_origen)) ||
-        newestFirst.find((m) => !this.isSentFolderName(m.carpeta_origen)) ||
-        latestIncomingCandidate;
-
-      // Inherit planning metadata if any message in the thread was already planned
-      const plannedMsg = newestFirst.find((m) => !!m.semana_planificada_inicio);
-      const cleanTopic = this.cleanConversationTopic(
-        latestIncomingCandidate.subject,
-        latestIncomingCandidate.conversation_topic,
-      );
-
-      consolidated.push({
-        ...latestIncomingCandidate,
-        id: plannedMsg ? plannedMsg.id : latestIncomingCandidate.id,
-        remitente_email: latestIncomingCandidate.remitente_email || plannedMsg?.remitente_email || '',
-        remitente_nombre: latestIncomingCandidate.remitente_nombre || plannedMsg?.remitente_nombre,
-        subject: cleanTopic,
-        conversation_topic: cleanTopic,
-        categoria: primaryCategory,
-        categorias: mergedCategories,
-        carpeta_origen: preferredFolderMsg.carpeta_origen,
-        received_at: latestIncomingCandidate.received_at || latestMsg.received_at,
-        ano_fiscal: latestIncomingCandidate.ano_fiscal ?? latestMsg.ano_fiscal,
-        semana_planificada_inicio: plannedMsg?.semana_planificada_inicio,
-        semana_planificada_fin: plannedMsg?.semana_planificada_fin,
-        semana_iso: plannedMsg?.semana_iso,
-        semana_numero: plannedMsg?.semana_numero,
-        estado_planificacion: plannedMsg?.estado_planificacion,
-        outlook_event_id: plannedMsg?.outlook_event_id,
-        postergado_por_proyecto: plannedMsg?.postergado_por_proyecto,
-        etapa: plannedMsg?.etapa,
-        es_semana_caida: plannedMsg?.es_semana_caida,
-        historial_etapas: plannedMsg?.historial_etapas,
-        ultimo_lote_notificacion: plannedMsg?.ultimo_lote_notificacion,
-        ultima_notificacion_at: plannedMsg?.ultima_notificacion_at,
-        thread_count: group.length,
-        thread_messages: newestFirst,
-      });
-    }
-
-    consolidated.sort((a, b) => (b.received_at || '').localeCompare(a.received_at || ''));
-    this.groupedMessages = consolidated;
+    this.groupedMessages = m1ConsolidateMailThreads(this.messages, this.connectedEmail);
   }
 
   private restoreLocalPlans(): void {
@@ -1979,72 +1597,15 @@ export class HomePage implements OnInit {
   }
 
   private extractWeekNumber(isoWeek: string): number | undefined {
-    const match = /W(\d{1,2})$/i.exec(isoWeek);
-    return match ? Number(match[1]) : undefined;
+    return m2ExtractWeekNumber(isoWeek);
   }
 
   private buildUpcomingWeeks(count: number): WeekOption[] {
-    const today = new Date();
-    const dayOfWeek = today.getDay(); // 0=Sun, 1=Mon, ...
-    const diffToMonday = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
-    const baseMonday = new Date(today.getFullYear(), today.getMonth(), today.getDate() + diffToMonday);
-
-    const options: WeekOption[] = [];
-    for (let i = 0; i < count; i++) {
-      const monday = new Date(baseMonday.getFullYear(), baseMonday.getMonth(), baseMonday.getDate() + i * 7);
-      const friday = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + 4);
-      const { year, week } = this.getIsoWeek(monday);
-      const isoWeek = `${year}-W${String(week).padStart(2, '0')}`;
-      const startDate = this.toIsoDateString(monday);
-      const endDate = this.toIsoDateString(friday);
-      const shortRange = `${monday.getDate()} ${SHORT_MONTHS[monday.getMonth()]} – ${friday.getDate()} ${SHORT_MONTHS[friday.getMonth()]}`;
-      const tag = i === 0 ? ' · Esta semana' : i === 1 ? ' · Próxima semana' : '';
-      options.push({
-        isoWeek,
-        weekNumber: week,
-        year,
-        startDate,
-        endDate,
-        shortRange,
-        label: `Semana ${week} (${shortRange} ${friday.getFullYear()})${tag}`,
-      });
-    }
-    return options;
+    return m2BuildUpcomingWeeks(count);
   }
 
   private computeWeekRangeFromIso(isoWeek: string): { startDate: string; endDate: string } | null {
-    const match = /^(\d{4})-W(\d{1,2})$/i.exec(isoWeek.trim());
-    if (!match) {
-      return null;
-    }
-    const year = Number(match[1]);
-    const week = Number(match[2]);
-    const jan4 = new Date(year, 0, 4);
-    const jan4Day = jan4.getDay() || 7;
-    const mondayWeek1 = new Date(year, 0, 4 - (jan4Day - 1));
-    const monday = new Date(mondayWeek1.getFullYear(), mondayWeek1.getMonth(), mondayWeek1.getDate() + (week - 1) * 7);
-    const friday = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + 4);
-    return {
-      startDate: this.toIsoDateString(monday),
-      endDate: this.toIsoDateString(friday),
-    };
-  }
-
-  private getIsoWeek(d: Date): { year: number; week: number } {
-    const target = new Date(d.getFullYear(), d.getMonth(), d.getDate());
-    const dayNr = (target.getDay() + 6) % 7;
-    target.setDate(target.getDate() - dayNr + 3);
-    const firstThursday = new Date(target.getFullYear(), 0, 4);
-    const diff = target.getTime() - firstThursday.getTime();
-    const week = 1 + Math.round(diff / (7 * 24 * 3600 * 1000));
-    return { year: target.getFullYear(), week };
-  }
-
-  private toIsoDateString(d: Date): string {
-    const y = d.getFullYear();
-    const m = String(d.getMonth() + 1).padStart(2, '0');
-    const day = String(d.getDate()).padStart(2, '0');
-    return `${y}-${m}-${day}`;
+    return m2ComputeWeekRangeFromIso(isoWeek);
   }
 
   private async loadMessages(): Promise<void> {

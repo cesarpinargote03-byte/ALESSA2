@@ -22,6 +22,7 @@ class Settings(BaseSettings):
 
     app_env: Literal["development", "production"] = "development"
     outlook_mode: Literal["local", "graph"] | None = None
+    enabled_modules: str = "M0,M1,M2,M3,M4"
 
     microsoft_client_id: str = ""
     microsoft_client_secret: SecretStr = Field(default=SecretStr(""))
@@ -116,6 +117,13 @@ class Settings(BaseSettings):
     @property
     def graph_scopes(self) -> list[str]:
         return self.microsoft_graph_scopes.split()
+
+    @property
+    def active_modules(self) -> list[str]:
+        raw = [m.strip().upper() for m in self.enabled_modules.split(",") if m.strip()]
+        if "M0" not in raw:
+            raw.insert(0, "M0")
+        return raw
 
 
 @lru_cache

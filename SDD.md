@@ -43,8 +43,13 @@ Este documento es el índice maestro de la especificación técnica y de segurid
 4. **Identidad Visual Vectorial y Arquitectura CSS Desacoplada ([Feature 4](features/04-dashboard-metricas.md)):**
    - Ícono oficial en formato vectorial (`favicon.svg`) y sistema de diseño **Swiss Sapphire** en 3 capas con Modo Noche Operativo (`body.dark`).
    - Clases HTML y variables CSS independientes por cada componente para garantizar escalabilidad visual.
-5. **Arquitectura Modular Comercializable (*Plug & Play*), Base de Datos Dual y Escalabilidad ([Feature 6](features/06-arquitectura-modular-y-escalabilidad.md)):**
-   - Diseño en **5 módulos desacoplados (`M0` Core Auth/Security, `M1` Bandeja & Triaje Semántico, `M2` Planificación & Ciclo de Vida, `M3` Motor Excel OpenXML & Scheduler Outlook, `M4` Conector Masivo SMTP/Zimbra)** que pueden comercializarse como suite completa o venderse por separado.
+5. **Arquitectura Modular Comercializable (*Plug & Play*), Estructura Física por Módulos (`M0` a `M4`), Base de Datos Dual y Escalabilidad ([Feature 6](features/06-arquitectura-modular-y-escalabilidad.md)):**
+   - División física del código en **5 módulos desacoplados** controlables con `ENABLED_MODULES=M0,M1,M2,M3,M4`:
+     - **`M0` (Core Auth, Modelos & Security Kernel):** `backend/app/config.py`, `backend/app/main.py`, `backend/app/auth/*`, `backend/app/outlook/common.py`, `backend/app/outlook/service.py` y `outlook-zimbra-frontend/src/app/core/models/umbral.models.ts`.
+     - **`M1` (Bandeja Inteligente & Triaje Semántico):** `backend/app/outlook/m1_inbox_sync.py` (`OutlookInboxSyncMixin`) y `outlook-zimbra-frontend/src/app/modules/m1-inbox/inbox-triage.util.ts`.
+     - **`M2` (Planificación Semanal & Ciclo de Vida de 4 Etapas):** `backend/app/outlook/m2_planning_lifecycle.py` (`OutlookPlanningLifecycleMixin`) y `outlook-zimbra-frontend/src/app/modules/m2-planning/planning-lifecycle.util.ts`.
+     - **`M3` (Motor Excel OpenXML Marca Blanca & Scheduler Outlook):** `backend/app/outlook/m3_excel_scheduler.py` (`OutlookExcelSchedulerMixin`) y `outlook-zimbra-frontend/src/app/modules/m3-excel-batches/excel-schedule.util.ts`.
+     - **`M4` (Conector Masivo SMTP/Zimbra):** `backend/app/zimbra/*`.
    - **Persistencia Dual-Tier:** Opera sin costo de infraestructura adicional sobre **JSON Document Store transaccional** (`backend/data/planning_state.json`), **bóveda cifrada Fernet + FileLock** (`backend/data/msal_cache.bin`), **MAPI local `.ost`/`.pst`** y **`localStorage` aislado por cuenta**, e incluye el driver **`psycopg[binary]>=3.2` (PostgreSQL)** en `backend/pyproject.toml` para escalamiento multiusuario empresarial.
 
 ## Condiciones Obligatorias de Ciberseguridad (`SEC-01` a `SEC-12`)

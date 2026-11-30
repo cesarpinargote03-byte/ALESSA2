@@ -713,6 +713,17 @@ def test_security_audit_run1_regressions(
     from app.outlook.service import OutlookGraphService
 
     # 1. In graph mode, POST /api/v1/auth/login-local is rejected (403) and local: tokens are rejected
+    class _EmptyMsalClient:
+        def __init__(self, **kwargs: Any) -> None:
+            pass
+
+        def get_accounts(self) -> list[dict[str, str]]:
+            return []
+
+    monkeypatch.setattr(
+        "app.auth.service.msal.ConfidentialClientApplication",
+        _EmptyMsalClient,
+    )
     graph_settings = make_settings(tmp_path)
     graph_auth = MicrosoftAuthService(graph_settings)
     graph_client = TestClient(create_app(graph_settings, graph_auth))

@@ -22,12 +22,21 @@
      - **Caché de estado en navegador:** `localStorage` aislado por cuenta autenticada (`umbral_planned_messages_v1:<email>`).
   2. **Almacenamiento Relacional Escalable (Edición Enterprise Multi-Operador):**
      - Preparado con **`psycopg[binary]>=3.2` (PostgreSQL)** en `backend/pyproject.toml` para migrar `_load_persisted_state()` / `_save_persisted_state()` a tablas relacionales sin alterar los contratos de la API ni el frontend.
-- **Catálogo de Módulos Comercializables (`Plug & Play`):**
-  - **`M0` — Core Auth & Security Kernel:** `/health` y `/api/v1/auth/*` (`SEC-01` a `SEC-12`).
-  - **`M1` — Bandeja Inteligente & Triaje Semántico:** `/api/v1/outlook/sync`, `/api/v1/outlook/filtros`, `/api/v1/correos`.
-  - **`M2` — Planificación Semanal & Ciclo de Vida (`Planificación → Semana Caída → Desarrollo → Producción`):** `/api/v1/planificacion`, `/asignar`, `/postergar`, `/cambiar-etapa`, `/eliminar`.
-  - **`M3` — Motor Excel OpenXML Marca Blanca & Scheduler Outlook:** `/api/v1/planificacion/excel`, `/enviar-excel`, `/envios`, `/envios/{batch_id}/enviar-ahora`, `/envios/{batch_id}/cancelar`.
-  - **`M4` — Conector Masivo SMTP / Zimbra:** `/api/v1/zimbra/reenvio-masivo` y `/api/v1/zimbra/reenvio-masivo/{batch_id}`.
+- **Catálogo de Módulos Comercializables y División Física de Archivos (`Plug & Play` via `ENABLED_MODULES=M0,M1,M2,M3,M4`):**
+  - **`M0` — Core Auth, Modelos & Security Kernel:**
+    - Backend: `backend/app/config.py`, `backend/app/main.py`, `backend/app/auth/*`, `backend/app/outlook/common.py`, `backend/app/outlook/service.py` (`/`, `/health`, `/api/v1/auth/*`).
+    - Frontend: `outlook-zimbra-frontend/src/app/core/models/umbral.models.ts`.
+  - **`M1` — Bandeja Inteligente & Triaje Semántico:**
+    - Backend: `backend/app/outlook/m1_inbox_sync.py` (`OutlookInboxSyncMixin` — `/api/v1/outlook/sync`, `/api/v1/outlook/filtros`, `/api/v1/correos`).
+    - Frontend: `outlook-zimbra-frontend/src/app/modules/m1-inbox/inbox-triage.util.ts`.
+  - **`M2` — Planificación Semanal & Ciclo de Vida (`Planificación → Semana Caída → Desarrollo → Producción`):**
+    - Backend: `backend/app/outlook/m2_planning_lifecycle.py` (`OutlookPlanningLifecycleMixin` — `/api/v1/planificacion`, `/asignar`, `/postergar`, `/cambiar-etapa`, `/eliminar`).
+    - Frontend: `outlook-zimbra-frontend/src/app/modules/m2-planning/planning-lifecycle.util.ts`.
+  - **`M3` — Motor Excel OpenXML Marca Blanca & Scheduler Outlook:**
+    - Backend: `backend/app/outlook/m3_excel_scheduler.py` (`OutlookExcelSchedulerMixin` — `/api/v1/planificacion/excel`, `/enviar-excel`, `/envios`, `/envios/{batch_id}/enviar-ahora`, `/envios/{batch_id}/cancelar`).
+    - Frontend: `outlook-zimbra-frontend/src/app/modules/m3-excel-batches/excel-schedule.util.ts`.
+  - **`M4` — Conector Masivo SMTP / Zimbra:**
+    - Backend: `backend/app/zimbra/*` (`/api/v1/zimbra/reenvio-masivo` y `/api/v1/zimbra/reenvio-masivo/{batch_id}`).
 
 ## Modelo de datos de Solicitud y Planificación
 
