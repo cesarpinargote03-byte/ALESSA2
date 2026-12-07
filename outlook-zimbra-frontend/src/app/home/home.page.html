@@ -761,8 +761,38 @@
       </section>
 
       <section class="view secondary-view" *ngIf="activeView === 'settings'">
-        <div class="page-heading"><div><p class="eyebrow">PREFERENCIAS DEL ESPACIO</p><h1>Todo en <em>su lugar.</em></h1><p class="page-subtitle">Conexiones y preferencias de Outlook para tu espacio de trabajo.</p></div></div>
+        <div class="page-heading"><div><p class="eyebrow">PREFERENCIAS DEL ESPACIO</p><h1>Todo en <em>su lugar.</em></h1><p class="page-subtitle">Conexiones, respaldos portables y preferencias de Outlook para tu espacio de trabajo.</p></div></div>
         <div class="settings-card"><div class="settings-card-heading"><span class="settings-brand microsoft-brand">M</span><div><strong>Cuenta Microsoft Outlook ({{ connectedEmail || 'Sin cuenta detectada' }})</strong><p>Acceso a correo, carpetas, calendario y envíos de Outlook</p></div><span class="connection-pill" [class.is-connected]="authenticated"><i></i>{{ authenticated ? 'Conectada' : 'Sin conectar' }}</span></div><div class="settings-card-footer"><span>{{ authenticated ? 'Conectado a ' + (connectedEmail || 'tu sesión de Outlook') : 'Inicia sesión para habilitar las funciones de Outlook.' }}</span><div class="planning-header-actions"><button type="button" class="button button-outline" (click)="startLogin()">{{ authenticated ? 'Cambiar / resincronizar' : 'Conectar cuenta' }}</button><button type="button" class="button button-outline" *ngIf="authenticated" (click)="logout()">Cerrar sesión</button></div></div></div>
+
+        <div class="settings-card settings-backup-card">
+          <div class="settings-card-heading">
+            <span class="settings-brand backup-brand">⇅</span>
+            <div>
+              <strong>Respaldo y Migración de Planificación (.json)</strong>
+              <p>Exporta tus semanas planificadas, etapas y postergaciones desde este equipo e impórtalas en otra PC (ej. del entorno de pruebas a tu PC del trabajo). El sistema empareja automáticamente tus correos aunque cambie el perfil local de Outlook.</p>
+            </div>
+            <span class="connection-pill is-connected"><i></i>{{ plannedMessages.length }} planificada(s)</span>
+          </div>
+          <div class="settings-backup-options">
+            <label class="notify-checkbox-row">
+              <input type="checkbox" [(ngModel)]="backupIncludeBatches" />
+              <span>Incluir también el historial y cola de <strong>Envíos Outlook</strong> al importar</span>
+            </label>
+          </div>
+          <div class="settings-card-footer">
+            <span>Recomendación: si migras de tu laptop al trabajo, evita dejar envíos programados activos en ambos equipos al mismo tiempo.</span>
+            <div class="planning-header-actions">
+              <button type="button" class="button button-outline" [disabled]="backupBusy || !authenticated" (click)="exportPlanningBackup()">
+                {{ backupBusy ? 'Procesando…' : '⬇ Exportar respaldo (.json)' }}
+              </button>
+              <button type="button" class="button button-primary" [disabled]="backupBusy || !authenticated" (click)="triggerImportBackup()">
+                {{ backupBusy ? 'Importando…' : '⬆ Importar respaldo (.json)' }}
+              </button>
+              <input #backupFileInput type="file" accept=".json,application/json" style="display: none" (change)="onBackupFileSelected($event)" />
+            </div>
+          </div>
+        </div>
+
         <div class="settings-note"><span>i</span><p>Tu cuenta se usa únicamente para las operaciones que solicitas. Los mensajes, eventos y envíos se procesan directamente con Outlook.</p></div>
       </section>
     </div>

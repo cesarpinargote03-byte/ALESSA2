@@ -1522,6 +1522,24 @@
   }
 }
 
+.settings-backup-card {
+  margin-top: 16px;
+}
+
+.backup-brand {
+  background: #EFF6FF !important;
+  color: #1D4ED8 !important;
+  border: 1px solid #BFDBFE;
+}
+
+.settings-backup-options {
+  padding: 12px 20px;
+  border-top: 1px solid var(--border);
+  background: var(--surface-subtle);
+  font-size: 13px;
+  color: var(--ink-secondary);
+}
+
 .drawer-actions-stack,
 .drawer-actions-panel {
   display: flex;

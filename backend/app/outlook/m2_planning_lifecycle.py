@@ -378,13 +378,71 @@ class OutlookPlanningLifecycleMixin:
                 msg.update(plan_info)
         self._save_persisted_state()
 
+    _PLAN_MERGE_FIELDS = (
+        "semana_planificada_inicio",
+        "semana_planificada_fin",
+        "semana_iso",
+        "semana_numero",
+        "outlook_event_id",
+        "estado_planificacion",
+        "postergado_por_proyecto",
+        "etapa",
+        "es_semana_caida",
+        "historial_etapas",
+        "ultimo_lote_notificacion",
+        "ultima_notificacion_at",
+    )
+
     def _apply_planned_metadata(self, messages: list[dict[str, Any]]) -> None:
+        by_topic: dict[str, tuple[str, dict[str, Any]]] = {}
+        for pid, pdata in self.planned_by_message.items():
+            if not isinstance(pdata, dict):
+                continue
+            topic_cf = _extract_conversation_topic(
+                str(pdata.get("subject") or ""),
+                str(pdata.get("conversation_topic") or ""),
+            ).casefold()
+            if topic_cf and topic_cf != "(sin asunto)":
+                by_topic[topic_cf] = (pid, pdata)
+
+        remapped_ids: dict[str, tuple[str, dict[str, Any]]] = {}
         for msg in messages:
             msg_id = str(msg.get("id") or "")
+            plan_data: dict[str, Any] | None = None
+            matched_old_id: str | None = None
+
             if msg_id and msg_id in self.planned_by_message:
                 plan_data = self.planned_by_message[msg_id]
+            else:
+                msg_topic_cf = _extract_conversation_topic(
+                    str(msg.get("subject") or ""),
+                    str(msg.get("conversation_topic") or ""),
+                ).casefold()
+                if msg_topic_cf and msg_topic_cf in by_topic:
+                    matched_old_id, plan_data = by_topic[msg_topic_cf]
+
+            if plan_data is not None:
                 self._enrich_stage_fields(plan_data)
-                msg.update(plan_data)
+                for key in self._PLAN_MERGE_FIELDS:
+                    if key in plan_data:
+                        msg[key] = plan_data[key]
+                if not msg.get("remitente_nombre") and plan_data.get("remitente_nombre"):
+                    msg["remitente_nombre"] = plan_data["remitente_nombre"]
+                if (
+                    matched_old_id
+                    and msg_id
+                    and matched_old_id != msg_id
+                    and matched_old_id not in remapped_ids
+                ):
+                    remapped_ids[matched_old_id] = (msg_id, plan_data)
+
+        if remapped_ids:
+            for old_id, (new_id, plan_data) in remapped_ids.items():
+                self.planned_by_message.pop(old_id, None)
+                updated_plan = dict(plan_data)
+                updated_plan["message_id"] = new_id
+                self.planned_by_message[new_id] = updated_plan
+            self._save_persisted_state()
 
     def list_planned_messages(self) -> list[dict[str, Any]]:
         planned: list[dict[str, Any]] = []

@@ -96,6 +96,8 @@ export class HomePage implements OnInit {
   excelSendingBusy = false;
   batchActionBusyId: string | null = null;
   sentBatches: SentBatchRecord[] = [];
+  backupBusy = false;
+  backupIncludeBatches = true;
   darkMode = false;
   groupByThread = true;
   groupedMessages: MailItem[] = [];
@@ -106,6 +108,7 @@ export class HomePage implements OnInit {
     /^(?:\s*(?:re|rv|fw|fwd|res|enc|tr|aw|wg)\s*(?:\[\d+\])?\s*:\s*)+/i;
 
   @ViewChild('searchInput') private searchInput?: ElementRef<HTMLInputElement>;
+  @ViewChild('backupFileInput') private backupFileInput?: ElementRef<HTMLInputElement>;
 
   private readonly http = inject(HttpClient);
 
@@ -1448,6 +1451,118 @@ export class HomePage implements OnInit {
       );
     } finally {
       this.batchActionBusyId = null;
+    }
+  }
+
+  async exportPlanningBackup(): Promise<void> {
+    if (!this.authenticated) {
+      this.errorMessage = 'Conecta tu cuenta de Outlook antes de exportar el respaldo.';
+      return;
+    }
+    this.backupBusy = true;
+    this.errorMessage = '';
+    this.successMessage = '';
+    try {
+      const data = await firstValueFrom(
+        this.http.get<{
+          schema_version: number;
+          exported_at: string;
+          planned_count: number;
+          batches_count: number;
+          planned_by_message: Record<string, unknown>;
+          sent_batches: unknown[];
+        }>(`${this.apiUrl}/planificacion/respaldo`, { withCredentials: true }),
+      );
+      const todayStamp = new Date().toISOString().slice(0, 10);
+      const filename = `umbral_respaldo_planificacion_${todayStamp}.json`;
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json;charset=utf-8' });
+      const url = window.URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = filename;
+      anchor.click();
+      window.URL.revokeObjectURL(url);
+      this.successMessage = `Respaldo "${filename}" exportado (${data.planned_count} solicitud(es) planificadas y ${data.batches_count} lote(s) de envío).`;
+    } catch (error: unknown) {
+      this.errorMessage = this.getApiError(error, 'No se pudo exportar el respaldo de planificación.');
+    } finally {
+      this.backupBusy = false;
+    }
+  }
+
+  triggerImportBackup(): void {
+    if (!this.authenticated) {
+      this.errorMessage = 'Conecta tu cuenta de Outlook antes de importar un respaldo.';
+      return;
+    }
+    const input = this.backupFileInput?.nativeElement;
+    if (input) {
+      input.value = '';
+      input.click();
+    }
+  }
+
+  async onBackupFileSelected(event: Event): Promise<void> {
+    const input = event.target as HTMLInputElement | null;
+    const file = input?.files?.[0];
+    if (!file) {
+      return;
+    }
+    this.backupBusy = true;
+    this.errorMessage = '';
+    this.successMessage = '';
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text) as {
+        schema_version?: number;
+        planned_by_message?: Record<string, Record<string, unknown>>;
+        sent_batches?: Record<string, unknown>[];
+      };
+      if (
+        !parsed ||
+        typeof parsed !== 'object' ||
+        !parsed.planned_by_message ||
+        typeof parsed.planned_by_message !== 'object' ||
+        Array.isArray(parsed.planned_by_message)
+      ) {
+        this.errorMessage = 'El archivo seleccionado no es un respaldo válido de Umbral Pro (falta planned_by_message).';
+        return;
+      }
+
+      const resp = await firstValueFrom(
+        this.http.post<{
+          schema_version: number;
+          imported_plans: number;
+          imported_batches: number;
+        }>(
+          `${this.apiUrl}/planificacion/respaldo/importar`,
+          {
+            schema_version: typeof parsed.schema_version === 'number' ? parsed.schema_version : 1,
+            planned_by_message: parsed.planned_by_message,
+            sent_batches: Array.isArray(parsed.sent_batches) ? parsed.sent_batches : [],
+            include_batches: this.backupIncludeBatches,
+            replace_existing: true,
+          },
+          { withCredentials: true },
+        ),
+      );
+
+      this.clearLocalPlansStorage();
+      await this.loadMessages();
+      if (!this.messages.length) {
+        await this.syncInbox();
+      }
+      this.successMessage = `✓ Respaldo importado correctamente (${resp.imported_plans} solicitud(es) planificadas y ${resp.imported_batches} lote(s) de envío vinculados a tu bandeja).`;
+    } catch (error: unknown) {
+      this.errorMessage = this.getApiError(
+        error,
+        'No se pudo importar el archivo JSON de respaldo. Verifica que el formato sea válido.',
+      );
+    } finally {
+      this.backupBusy = false;
+      if (input) {
+        input.value = '';
+      }
     }
   }
 

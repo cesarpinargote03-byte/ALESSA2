@@ -827,4 +827,106 @@ def test_security_audit_run1_regressions(
     assert stage_data["items"][0]["historial_etapas"]["desarrollo_at"] is not None
 
 
+def test_planning_backup_export_import_and_cross_pc_topic_matching(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify portable JSON export/import and cross-PC conversation_topic matching when EntryIDs differ."""
+    local_settings = Settings(
+        outlook_mode="local",
+        microsoft_admin_email="admin@empresa.com",
+        token_cache_encryption_key=Fernet.generate_key().decode("ascii"),
+        token_cache_path=tmp_path / "tokens_backup.bin",
+        session_secret_key="test-only-session-secret-key-at-least-32",
+    )
+    local_auth = MicrosoftAuthService(local_settings)
+    monkeypatch.setattr(local_auth, "authenticate_local_outlook", lambda: "local:admin@empresa.com")
+
+    # Machine A (Laptop): creates a plan with laptop EntryID and exports backup
+    laptop_app = create_app(local_settings, local_auth)
+    laptop_service = laptop_app.state.outlook_service
+    laptop_service.planned_by_message["LAPTOP-ENTRY-001"] = {
+        "message_id": "LAPTOP-ENTRY-001",
+        "subject": "Reporte de ventas SAP mensual",
+        "semana_planificada_inicio": "2026-12-07",
+        "semana_planificada_fin": "2026-12-11",
+        "semana_iso": "2026-W50",
+        "semana_numero": 50,
+        "estado_planificacion": "Planificado",
+        "postergado_por_proyecto": "No",
+        "etapa": "planificacion",
+        "remitente_nombre": "María Contabilidad",
+    }
+    laptop_service.sent_batches.append(
+        {
+            "batch_id": "plan-demo123",
+            "created_at": "2026-12-06T20:00:00",
+            "subject": "Planificación Semanal Helpdesk",
+            "recipients": ["usuario@empresa.com"],
+            "cc_recipients": [],
+            "rows_count": 1,
+            "filename": "Planificacion_Helpdesk.xlsx",
+            "status": "sent",
+            "rows": [],
+        }
+    )
+
+    laptop_client = TestClient(laptop_app)
+    assert laptop_client.post("/api/v1/auth/login-local").status_code == 200
+    export_resp = laptop_client.get("/api/v1/planificacion/respaldo")
+    assert export_resp.status_code == 200
+    backup_payload = export_resp.json()
+    assert backup_payload["schema_version"] == 1
+    assert backup_payload["planned_count"] == 1
+    assert backup_payload["batches_count"] == 1
+
+    # Machine B (Work PC): has different Outlook EntryIDs for the same thread subject ("RE: ...")
+    work_app = create_app(local_settings, local_auth)
+    work_service = work_app.state.outlook_service
+    work_service.messages = [
+        {
+            "id": "WORK-ENTRY-999",
+            "subject": "RE: Reporte de ventas SAP mensual",
+            "conversation_topic": "Reporte de ventas SAP mensual",
+            "remitente_email": "maria@empresa.com",
+            "carpeta_origen": "Bandeja de entrada",
+            "received_at": "2026-12-06T12:00:00",
+        },
+        {
+            "id": "WORK-ENTRY-998",
+            "subject": "RV: Reporte de ventas SAP mensual",
+            "conversation_topic": "Reporte de ventas SAP mensual",
+            "remitente_email": "maria@empresa.com",
+            "carpeta_origen": "Bandeja de entrada",
+            "received_at": "2026-12-05T10:00:00",
+        },
+    ]
+
+    work_client = TestClient(work_app)
+    assert work_client.post("/api/v1/auth/login-local").status_code == 200
+    import_resp = work_client.post(
+        "/api/v1/planificacion/respaldo/importar",
+        json={
+            "schema_version": backup_payload["schema_version"],
+            "planned_by_message": backup_payload["planned_by_message"],
+            "sent_batches": backup_payload["sent_batches"],
+            "include_batches": True,
+            "replace_existing": True,
+        },
+    )
+    assert import_resp.status_code == 200
+    import_data = import_resp.json()
+    assert import_data["imported_plans"] == 1
+    assert import_data["imported_batches"] == 1
+
+    # Both messages in the thread on Work PC receive the plan, and planned_by_message remaps cleanly to WORK-ENTRY-999
+    assert work_service.messages[0]["semana_iso"] == "2026-W50"
+    assert work_service.messages[0]["id"] == "WORK-ENTRY-999"
+    assert work_service.messages[1]["semana_iso"] == "2026-W50"
+    assert work_service.messages[1]["id"] == "WORK-ENTRY-998"
+    assert list(work_service.planned_by_message.keys()) == ["WORK-ENTRY-999"]
+    assert len(work_service.sent_batches) == 1
+
+
+
 

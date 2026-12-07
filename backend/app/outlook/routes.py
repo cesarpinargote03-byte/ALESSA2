@@ -102,6 +102,14 @@ class StageChangePayload(BaseModel):
     new_end_date: date | None = None
 
 
+class ImportPlanningStatePayload(BaseModel):
+    schema_version: int = Field(default=1, ge=1, le=10)
+    planned_by_message: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    sent_batches: list[dict[str, Any]] = Field(default_factory=list)
+    include_batches: bool = True
+    replace_existing: bool = True
+
+
 def get_outlook_service(request: Request) -> OutlookGraphService:
     service = getattr(request.app.state, "outlook_service", None)
     if service is None:
@@ -349,6 +357,34 @@ def cancel_scheduled_batch(
     del access_token
     try:
         return service.cancel_scheduled_batch(batch_id)
+    except OutlookGraphError as exc:
+        status_code = exc.status_code or status.HTTP_400_BAD_REQUEST
+        raise HTTPException(status_code=status_code, detail=exc.message) from exc
+
+
+@router.get("/planificacion/respaldo")
+def export_planning_backup(
+    service: OutlookServiceDependency,
+    access_token: Annotated[str, Depends(require_graph_access_token)],
+) -> dict[str, Any]:
+    del access_token
+    return service.export_planning_state()
+
+
+@router.post("/planificacion/respaldo/importar")
+def import_planning_backup(
+    payload: ImportPlanningStatePayload,
+    service: OutlookServiceDependency,
+    access_token: Annotated[str, Depends(require_graph_access_token)],
+) -> dict[str, Any]:
+    del access_token
+    try:
+        return service.import_planning_state(
+            planned_by_message=payload.planned_by_message,
+            sent_batches=payload.sent_batches,
+            include_batches=payload.include_batches,
+            replace_existing=payload.replace_existing,
+        )
     except OutlookGraphError as exc:
         status_code = exc.status_code or status.HTTP_400_BAD_REQUEST
         raise HTTPException(status_code=status_code, detail=exc.message) from exc
